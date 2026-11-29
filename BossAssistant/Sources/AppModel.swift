@@ -424,10 +424,10 @@ import CoreGraphics
         return catalog.filter{$0.area_id==area && [2,3].contains($0.point_type)}.map(\.boss)
     }
     var displayedArea:Int? {selectedArea ?? snapshot?.areaId}
-    var rows:[Boss] {unfilteredRows.filter{bossSelection.matches(parts:bossDrops[$0.id]?.parts)}}
+    var rows:[Boss] {unfilteredRows.filter{bossSelection.matches(parts:dropInfo($0)?.parts)}}
     var checkedRowCount:Int {guard let area=displayedArea else{return 0};return rows.filter{bossSelection.checked($0.id,area:area)}.count}
     func bossIsChecked(_ boss:Boss)->Bool {displayedArea.map{bossSelection.checked(boss.id,area:$0)} ?? false}
-    func dropInfo(_ boss:Boss)->BossDropInfo? {bossDrops[boss.id]}
+    func dropInfo(_ boss:Boss)->BossDropInfo? {BossDropInfo.resolved(bossDrops[boss.id],allEquipment:boss.isAreaBoss)}
     func wantsPart(_ id:Int)->Bool {bossSelection.desiredParts.contains(id)}
     var hasPartFilter:Bool {!bossSelection.desiredParts.isEmpty}
     private func knownBossIDs(area:Int)->Set<String> {
@@ -435,7 +435,7 @@ import CoreGraphics
         if snapshot?.areaId==area {ids.formUnion(snapshot?.rows.map(\.id) ?? [])}
         return ids
     }
-    private func allowsBoss(_ boss:Boss,area:Int)->Bool {bossSelection.permits(boss.id,area:area,parts:bossDrops[boss.id]?.parts)}
+    private func allowsBoss(_ boss:Boss,area:Int)->Bool {bossSelection.permits(boss.id,area:area,parts:dropInfo(boss)?.parts)}
     private func hasHuntSelection(area:Int)->Bool {
         if snapshot?.areaId==area {return snapshot?.rows.contains{allowsBoss($0,area:area)} == true}
         return catalog.filter{$0.area_id==area}.contains{allowsBoss($0.boss,area:area)}

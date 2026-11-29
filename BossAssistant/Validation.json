@@ -444,5 +444,12 @@
     "deployment": "Stable v1.6.1 installed via in-App one-click update, build48. Fixed-signature verifier and deep strict codesign passed. Installed Runtime SHA2566d0684e4a11127570c0b03b03cd2f23f2195ca2b34e3c0ec86d7b34aabdff321 matches release source. User subsequently authorized normal reinjection; Main-66751 reconnected in ready wild scene.",
     "live": "After1.6.1 reinjection: game_event includes actual location;13 tools and18 activated stones with native path costs; native free teleport verified against actual landing; excluded interact/teleport and completed-event repeats refused; counters unchanged. Generic --run --statues completed-area check reports complete=true, zero actions. A distant unfinished barrier interaction refused dynamic_target_mismatch and remained undone. No image identification used for these tests.",
     "limits": "Non-wild null-distance behavior covered by config-binding regression tests; no unrelated dungeon entered solely for testing. Positive interaction of a new unfinished event remains untested live because authorized counted exploration and all statues are already complete."
+  },
+  "world_boss_filter_1_6_2": {
+    "date": "2026-11-30",
+    "version": "1.6.2",
+    "build": 49,
+    "scope": "World/area bosses use all ten equipment parts for both displayed list and hunt selection; unchecked selection remains authoritative; preserves level preview.",
+    "tests": "Regression covers ten individual slots, multiple slots, deselected world boss, missing normal preview and level preservation. Official CI and deployment results recorded after release."
   }
 }

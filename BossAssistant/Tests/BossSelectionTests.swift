@@ -13,6 +13,20 @@ import Foundation
         assert(!policy.permits("10021-502",area:7,parts:[5,6]))
         assert(!policy.permits("10021-501",area:7,parts:[1,2]),"Part match cannot override an unchecked boss")
         assert(!policy.matches(parts:nil),"Unknown drops must not pass an active part filter")
+        let world=BossDropInfo.resolved(nil,allEquipment:true)!
+        assert(world.partText=="全部装备")
+        for part in 1...10 {
+            policy.desiredParts=[part]
+            assert(policy.permits("10021-502",area:7,parts:world.parts))
+            assert(!policy.permits("10021-501",area:7,parts:world.parts),"World boss must respect manual deselection")
+            assert(!policy.matches(parts:BossDropInfo.resolved(nil,allEquipment:false)?.parts))
+        }
+        policy.desiredParts=[1,4]
+        assert(policy.matches(parts:world.parts))
+        let preview=BossDropInfo(parts:[],names:[],minLevel:80,maxLevel:88)
+        let resolved=BossDropInfo.resolved(preview,allEquipment:true)!
+        assert(resolved.minLevel==80 && resolved.maxLevel==88)
+        assert(BossDropInfo.resolved(preview,allEquipment:false)?.parts==[])
         policy.setVisible(["10021-502"],area:7,selected:false,knownIDs:ids)
         assert(policy.checked("10022-501",area:7),"Filtered bulk actions preserve hidden choices")
         policy.setVisible(ids,area:7,selected:false,knownIDs:ids)

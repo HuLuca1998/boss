@@ -6,6 +6,10 @@ struct BossDropInfo:Codable {
     let names:[String]
     let minLevel:Int?
     let maxLevel:Int?
+    static func resolved(_ preview:BossDropInfo?,allEquipment:Bool)->BossDropInfo? {
+        guard allEquipment else{return preview}
+        return BossDropInfo(parts:Array(1...10),names:["全部装备"],minLevel:preview?.minLevel,maxLevel:preview?.maxLevel)
+    }
     var partText:String {names.isEmpty ? "暂无预览" : names.joined(separator:" / ")}
     var levelText:String {
         guard let minLevel,let maxLevel,minLevel>0,maxLevel>0 else{return "—"}
