@@ -435,5 +435,13 @@
     "deployment": "Stable v1.6.0, Signed Release46284753493 and Checks46284752571 succeeded. In-App update installed1.6.0/build47; fixed signer and installed verifier passed. Runtime SHA256 matches committed source. Re-injected Main-66751 connected; new tools respond.",
     "limits": "Current region completion was verified with existing MCP/UI. Positive interaction on unfinished events using new endpoint needs a future unfinished permitted event; do not reopen completed content or claim unperformed live validation.",
     "live": "13 MCP tools,18 activated stones with native path cost; actual teleport to requested stone verified twice. Excluded interact/teleport and completed-event repeats refused, counts unchanged. Generic --run --statues completed-area no-op returned complete=true. In dungeon, event interaction refused scene_not_ready; live read exposed cross-scene distance issue fixed in1.6.1."
+  },
+  "exploration_scene_data_1_6_1": {
+    "date": "2026-11-30",
+    "version": "1.6.1",
+    "build": 48,
+    "tests": "Both config bindings: dungeon distances and walkability null, event location retained, current-position teleport planning rejected in non-wild scenes, explicit-target read-only plan preserved. Runtime, planner and MCP tests passed; Checks46285452862 and Signed Release46285453045 passed complete workflow, fixed-signature build and installer tests.",
+    "deployment": "Stable v1.6.1 published; installed via App check-update/one-click to1.6.1/build48. Installed fixed-signature verifier and deep strict codesign passed.",
+    "live": "Existing1.6.0 runtime remains connected while user is in Abyss dungeon. Awaiting user choice on when to perform normal game-restarting reinjection;1.6.1 runtime live verification pending. No dungeon interruption."
   }
 }
