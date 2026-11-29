@@ -801,7 +801,7 @@
   function exploreEvent(m){
     var c=exploreEventConfig(m.eventId),model=OutEventModel.inst,wild=WildIdleModel.inst;
     var info=model.GetSimpleEventInfo(c.ins_id,c.id),live=model.GetOutEventInfoByEventId(c.id),status=live?live.status:info?info.status:null;
-    var p=model.GetOutEventPosByEventId(c.id),loc=locationSnapshot(),field=wild.GetFieldIdByInsId(c.ins_id);
+    var p=model.GetOutEventPosByEventId(c.id),loc=locationSnapshot(),field=wild.GetFieldIdByInsId(c.ins_id),heroPos=loc.ready&&loc.kind==='wild'?loc.heroPos:null;
     var uid=typeof model.GetCurDynShowOutEventUID==='function'?model.GetCurDynShowOutEventUID():null;
     var entity=uid!=null&&typeof OutEventEntityMgr!=='undefined'?OutEventEntityMgr.inst.GetOutEventEntity(uid):null;
     var matched=!!(entity&&entity.outEventCfg&&entity.outEventCfg.id===c.id),hud=matched&&typeof entity.GetHud==='function'?entity.GetHud():null;
@@ -826,18 +826,18 @@
       if([7,13,23].indexOf(b.type)<0||b.id===c.id)return;
       var info=model.GetSimpleEventInfo(b.ins_id,b.id);if(!info||info.status===types.outevent_status.got)return;
       var bp=model.GetOutEventPosByEventId(b.id);
-      barriers.push({eventId:b.id,type:b.type,status:info.status,distanceToHero:exploreDistance(loc.heroPos,bp),position:{x:bp.x,z:bp.z},condition:b.trigger_limit||null});
+      barriers.push({eventId:b.id,type:b.type,status:info.status,distanceToHero:exploreDistance(heroPos,bp),position:{x:bp.x,z:bp.z},condition:b.trigger_limit||null});
     });
     return {version:1,at:Date.now(),eventId:c.id,fieldId:field,type:c.type,typeName:model.GetEventTypeName(c.type),
-      position:{x:p.x,y:p.y,z:p.z},distance:exploreDistance(loc.heroPos,p),observed:!!(info||live),status:status,done:done,
+      position:{x:p.x,y:p.y,z:p.z},location:loc,distance:exploreDistance(heroPos,p),observed:!!(info||live),status:status,done:done,
       authorized:exploreInteractiveType(c),conditions:{trigger:c.trigger_limit||null,description:c.trigger_limit_desc?L(c.trigger_limit_desc):null},
-      route:{active:route.IsInSingleOutEventRouting(),eventId:route.singleOutEventRoutingEventId||null,targetWalkable:MapPathMgr.inst.CheckIsMapReachable(p.x,p.z),candidateBarriers:barriers},
+      route:{active:route.IsInSingleOutEventRouting(),eventId:route.singleOutEventRoutingEventId||null,targetWalkable:heroPos?MapPathMgr.inst.CheckIsMapReachable(p.x,p.z):null,candidateBarriers:barriers},
       interaction:{canInteract:reason===null,reason:reason,dynamicUid:uid,dynamicEventId:entity&&entity.outEventCfg?entity.outEventCfg.id:null,modal:modal}};
   }
   function exploreTeleports(m){
     var area=m.areaId,targetConfig=m.eventId===undefined?null:exploreEventConfig(m.eventId);
     if(targetConfig){var targetArea=WildIdleModel.inst.GetAreaIdByFieldId(WildIdleModel.inst.GetFieldIdByInsId(targetConfig.ins_id));if(area!==undefined&&Number(area)!==targetArea)throw Error('target_area_mismatch');area=targetArea;}
-    var map=exploreMap({areaId:area}),target=targetConfig?OutEventModel.inst.GetOutEventPosByEventId(targetConfig.id):map.location.heroPos;
+    var map=exploreMap({areaId:area}),target=targetConfig?OutEventModel.inst.GetOutEventPosByEventId(targetConfig.id):map.location.ready&&map.location.kind==='wild'?map.location.heroPos:null;
     if(!target)throw Error('scene_not_ready');
     var nativeCost=typeof MapTool!=='undefined'&&typeof MapTool.CalcNoSqrtPathDistance==='function';
     var rows=[];

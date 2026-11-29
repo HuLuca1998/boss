@@ -72,3 +72,5 @@ node scripts/game-api.mjs exploreStop
 推荐流程：`game_map` 选允许事件 → `game_teleports` 比较传送收益 → `game_teleport` → `game_state` 核验实际落点 → `game_follow`（神像用 `game_move`）→ `game_event` → canInteract时 `game_interact` → 再读 done。不能仅按 requested 或地图总百分比记完成。已激活传送石按原生路径成本排序；没有原生路径成本方法时明确标记欧氏平方距离回退，不声称它代表真实可行走路线。
 
 仓库 `scripts/explore-area.mjs --area ID` 默认只读；`--run --statues --max-seconds 180` 为用户授权后的有界执行。运行使用正式安装包的 MCP；同用户进程锁防并发，遇阻碍返回状态而非无限重发。进程意外退出留下锁时，核对 PID 已退出后再清理。超时不等于移动已停止，恢复前读实际 navigation。纯规划器测试：`node BossAssistant/Tests/exploration-plan.mjs`。
+
+1.6.1：`game_event` 附带真实 `location`。角色不在已就绪野外时，distance、candidateBarriers的distanceToHero及targetWalkable为null，不能拿副本坐标做野外规划；无eventId的game_teleports此时拒绝scene_not_ready，显式目标的只读规划可继续。候选路障只是待核对线索，不证明它正阻挡路线。

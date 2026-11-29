@@ -60,3 +60,5 @@ node scripts/test-exploration-live.mjs --move
 `game_event`（只读精确事件检查）、`game_teleports`（只读传送石规划）、`game_teleport`（按已激活石 ID 原生传送）、`game_interact`（按精确事件 ID 原生放大镜交互）。共13个工具。地图与交互不再依赖截图定位；原有通用 UI 工具作为确有必要时的回退。新工具需更新正式包并重新注入；已有聊天未热加载时可用 `node mcp/call.mjs 工具名 JSON` 经真实 MCP 调用。
 
 可复用项目技能为 `.agents/skills/hero-alliance-exploration/SKILL.md`，有界控制器为 `scripts/explore-area.mjs`。排除方尖碑和聚魂匣，神像须用户授权。所有操作均需再次读取实际状态验证。
+
+实机回归脚本 `node mcp/live-exploration-test.mjs` 默认检查数据与拒绝保护；仅在已授权免费传送实测时传入 `--teleport 传送石事件ID`，核验实际落点并确认计数不变。不会重做已完成事件，不以未执行的正向交互测试冒充通过。

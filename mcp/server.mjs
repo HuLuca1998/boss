@@ -4,7 +4,7 @@ import {z} from 'zod';
 import {GameClient} from './game-client.mjs';
 export const instructions='Use game_state and game_map before acting; read fresh UI and identify a button by its text and ancestors before game_click. requested=true is not completion. Verify actual position, enemy HP, event done and counts after every action. Unobserved data is unknown. Never act on 方尖碑 or 聚魂匣 for the current exploration task. Stop on account protection. Do not purchase, share, or spend paid resources. The engine render contains UI only; use native window screenshots for 3D. game_watch observes changes for a bounded interval; it does not automate exploration or stop movement when cancelled.';
 export function createServer(game=new GameClient()){
-  const server=new McpServer({name:'boss-assistant',version:'1.6.0'},{instructions});
+  const server=new McpServer({name:'boss-assistant',version:'1.6.1'},{instructions});
   const result=value=>({content:[{type:'text',text:JSON.stringify(value)}],structuredContent:value});
   const safe=fn=>async(...args)=>{try{return await fn(...args);}catch(e){return {isError:true,content:[{type:'text',text:e.message}]};}};
   function register(name,description,inputSchema,op,readOnly=true){

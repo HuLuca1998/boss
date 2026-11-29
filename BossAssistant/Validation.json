@@ -432,7 +432,8 @@
     "build": 47,
     "scope": "Data-first event inspection, exact native HUD interaction, activated-stone teleport, native path-cost planning, bounded generic controller and project skill.",
     "tests": "Runtime checks passed for both ConfigMgr bindings; exact-target, excluded events, prerequisite/scene/modal/enemy/death/interaction gates; native teleport eligibility, locked/unactivated/mismatched destinations; MCP13 tools protocol/schemas; planner exclusions and native-cost ordering; external bridge allowlist and seven supported cache profiles; skill validator passed.",
-    "deployment": "Pending Signed Release and local official update/reinjection; not yet claimed live for new endpoints.",
-    "limits": "Current region completion was verified with existing MCP/UI. Positive interaction on unfinished events using new endpoint needs a future unfinished permitted event; do not reopen completed content or claim unperformed live validation."
+    "deployment": "Stable v1.6.0, Signed Release46284753493 and Checks46284752571 succeeded. In-App update installed1.6.0/build47; fixed signer and installed verifier passed. Runtime SHA256 matches committed source. Re-injected Main-66751 connected; new tools respond.",
+    "limits": "Current region completion was verified with existing MCP/UI. Positive interaction on unfinished events using new endpoint needs a future unfinished permitted event; do not reopen completed content or claim unperformed live validation.",
+    "live": "13 MCP tools,18 activated stones with native path cost; actual teleport to requested stone verified twice. Excluded interact/teleport and completed-event repeats refused, counts unchanged. Generic --run --statues completed-area no-op returned complete=true. In dungeon, event interaction refused scene_not_ready; live read exposed cross-scene distance issue fixed in1.6.1."
   }
 }

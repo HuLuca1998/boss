@@ -73,6 +73,7 @@ mismatch=true;assert.match(call('exploreTeleport',{eventId:100}).error,/target_m
 assert.equal(call('exploreTeleport',{eventId:100}).result.completed,false);assert.equal(teleported.x,1);assert.equal(teleported.z,2);
 let stones=call('exploreTeleports',{areaId:7,eventId:110}).result;assert.equal(stones.teleports.length,1);assert.equal(stones.nearest.eventId,100);
 assert.match(call('exploreTeleports',{areaId:8,eventId:110}).error,/target_area_mismatch/);
+ctx.testLocation.kind='dungeon';let outside=call('exploreEvent',{eventId:114}).result;assert.equal(outside.distance,null);assert.equal(outside.route.targetWalkable,null);assert.equal(outside.interaction.reason,'scene_not_ready');assert.equal(outside.location.kind,'dungeon');assert.match(call('exploreTeleports',{areaId:7}).error,/scene_not_ready/);assert.equal(call('exploreTeleports',{areaId:7,eventId:110}).result.nearest.eventId,100);ctx.testLocation.kind='wild';
 assert.match(call('exploreEvent',{eventId:99999}).error,/unknown_event/);assert.match(call('exploreEvent',{eventId:-1}).error,/invalid_event_id/);
 console.log('PASS exact dynamic identity, statues/barriers, excluded targets, blockers, free native teleport, locked/unactivated/mismatched stones and ranked data');
 console.log('PASS exploration map status, excluded events, locked fields, stale/hidden UI, movement validation');
