@@ -4,7 +4,7 @@ import {z} from 'zod';
 import {GameClient} from './game-client.mjs';
 export const instructions='Use game_state and game_map before acting; read fresh UI and identify a button by its text and ancestors before game_click. requested=true is not completion. Verify actual position, enemy HP, event done and counts after every action. Unobserved data is unknown. Never act on 方尖碑 or 聚魂匣 for the current exploration task. Stop on account protection. Do not purchase, share, or spend paid resources. The engine render contains UI only; use native window screenshots for 3D. game_watch observes changes for a bounded interval; it does not automate exploration or stop movement when cancelled.';
 export function createServer(game=new GameClient()){
-  const server=new McpServer({name:'boss-assistant',version:'1.4.8'},{instructions});
+  const server=new McpServer({name:'boss-assistant',version:'1.6.0'},{instructions});
   const result=value=>({content:[{type:'text',text:JSON.stringify(value)}],structuredContent:value});
   const safe=fn=>async(...args)=>{try{return await fn(...args);}catch(e){return {isError:true,content:[{type:'text',text:e.message}]};}};
   function register(name,description,inputSchema,op,readOnly=true){
@@ -15,6 +15,10 @@ export function createServer(game=new GameClient()){
   register('game_ui','Read2D UI tree, visible window IDs, text, parent IDs, clickable nodes and revision. Optional viewId focuses one visible window. IDs expire in10 seconds or after another UI read/click.',{viewId:z.number().int().positive().optional()},'exploreUI');
   register('game_move','Request native movement to world x,z. Observe actual position with game_state/game_watch to confirm; no teleport bypass.',{x:z.number().finite(),z:z.number().finite()},'exploreMove',false);
   register('game_follow','Follow an authorized gathering/chest/teleport/monster-group/pollution event using native game routing; refuses completed, locked or excluded events.',{eventId:z.number().int().positive()},'exploreFollow',false);
+  register('game_event','Inspect one event and its exact native dynamic interaction target, completion, range and blocking reason; prefer this over screenshots.',{eventId:z.number().int().positive()},'exploreEvent');
+  register('game_teleports','List activated teleport stones in an area, ranked by native path cost to an event or current position. Native eligibility is preserved.',{areaId:z.number().int().positive().optional(),eventId:z.number().int().positive().optional()},'exploreTeleports');
+  register('game_teleport','Use a completed teleport stone by event ID through native free map teleport checks; no map image matching. Verify actual landing with game_state.',{eventId:z.number().int().positive()},'exploreTeleport',false);
+  register('game_interact','Activate the native magnifier for the specified nearby event only when its exact dynamic target matches and prerequisites permit it. Allows exploration statues and required barriers; refuses obelisks and soul boxes. Verify done afterward.',{eventId:z.number().int().positive()},'exploreInteract',false);
   register('game_click','Click a node from the latest UI snapshot, after checking text and ancestors; preserve native button checks. Never blindly confirm purchases or excluded activities.',{revision:z.number().int().nonnegative(),nodeId:z.string().min(1)},'exploreClick',false);
   register('game_stop','Stop native single-event/whole-map routing and wild auto battle, then read game_state to verify.',{},'exploreStop',false);
   server.registerTool('game_render',{description:'Read engine UI render as an MCP JPEG image; 3D scene can be black. Use native window screenshot for full3D.',inputSchema:{},annotations:{readOnlyHint:true,openWorldHint:false}},safe(async()=>{

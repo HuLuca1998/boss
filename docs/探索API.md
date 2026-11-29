@@ -57,3 +57,18 @@ node scripts/game-api.mjs exploreStop
 6. 停止时 exploreStop，重新读取状态确认路径退出、自动战斗关闭。
 
 原生前置条件串是规则标识，不能仅从数字推断可操作；优先使用游戏展示的文字。截图接口只含 UI 的场景需用窗口截图补足 3D 画面。
+
+## 1.6.0：数据驱动传送与交互
+
+| op / MCP | 参数 | 行为 |
+| --- | --- | --- |
+| exploreEvent / game_event | eventId | 单事件观察状态、done、坐标/距离、精确动态目标 ID、原生交互能否执行及 reason；另含活动寻路、目标可行走检查和同实例候选路障（候选不等于已证实挡路） |
+| exploreTeleports / game_teleports | areaId可选、eventId可选 | 已开启且解锁的传送石列表；目标事件自动确定区域，显式区域不匹配拒绝；按原生路径成本排序并返回 nearest |
+| exploreTeleport / game_teleport | eventId | 仅已开启的16类传送石，调用 MapModel 原生免费传送流程；保留队伍、场景、原生传送资格及地图迷雾检查，拒绝原生选出的落点与指定石不一致 |
+| exploreInteract / game_interact | eventId | 精确动态目标匹配、15米以内、无遮罩/近敌/交互占用/死亡/保护、满足前置时调用该实体原生 HUD 放大镜处理器；不绕过游戏等待与领奖流程 |
+
+神像、增益雕像和必要路障只在用户授权的探索范围内交互；25/34类及方尖碑、聚魂类名称始终拒绝。单事件检查不修改目标或移动。`reason` 常见值为 `dynamic_target_mismatch`、`target_out_of_range`、`prerequisite_unmet`、`modal_open`、`nearby_enemies`、`interaction_in_progress`；应先解决实际阻碍，不能把错误当作已完成。
+
+推荐流程：`game_map` 选允许事件 → `game_teleports` 比较传送收益 → `game_teleport` → `game_state` 核验实际落点 → `game_follow`（神像用 `game_move`）→ `game_event` → canInteract时 `game_interact` → 再读 done。不能仅按 requested 或地图总百分比记完成。已激活传送石按原生路径成本排序；没有原生路径成本方法时明确标记欧氏平方距离回退，不声称它代表真实可行走路线。
+
+仓库 `scripts/explore-area.mjs --area ID` 默认只读；`--run --statues --max-seconds 180` 为用户授权后的有界执行。运行使用正式安装包的 MCP；同用户进程锁防并发，遇阻碍返回状态而非无限重发。进程意外退出留下锁时，核对 PID 已退出后再清理。超时不等于移动已停止，恢复前读实际 navigation。纯规划器测试：`node BossAssistant/Tests/exploration-plan.mjs`。

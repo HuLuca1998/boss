@@ -19,7 +19,8 @@ const ctx={KButton,WebSocket:class{constructor(){socket=this;this.readyState=1;}
 };
 let source=fs.readFileSync('BossAssistant/Resources/Runtime.js','utf8');
 // Keep the actual dispatch functions; isolate existing scene policy for this unit test.
-source=source.replace('  function dispatch(m) {','  locationSnapshot=function(){return {kind:"wild"}};requireHuntScene=function(){};\n  function dispatch(m) {');
+ctx.testLocation={kind:'wild',ready:true,heroPos:{x:1,y:0,z:2}};
+source=source.replace('  function dispatch(m) {','  locationSnapshot=function(){return testLocation};requireHuntScene=function(){};\n  function dispatch(m) {');
 if(configBinding==='ConfigMgr2'){ctx.ConfigMgr2=ctx.ConfigMgr;delete ctx.ConfigMgr;}
 vm.runInNewContext(source,ctx);
 function call(op,fields={}){socket.onmessage({data:JSON.stringify({op,id:1,...fields})});return socket.last;}
@@ -35,6 +36,45 @@ r=call('exploreUI');now+=11000;assert.match(call('exploreClick',{revision:r.resu
 assert.match(call('exploreMove',{x:'bad',z:1}).error,/invalid_position/);
 Object.setPrototypeOf(button,KButton.prototype);delete button.event;now+=1;r=call('exploreUI');assert.equal(call('exploreClick',{revision:r.result.revision,nodeId:'2'}).result.requested,true);assert.equal(clicked,2);button.isClickCoolDown=true;r=call('exploreUI');assert.match(call('exploreClick',{revision:r.result.revision,nodeId:'2'}).error,/cooldown/);
 r=call('exploreUI',{viewId:42});assert.equal(r.result.nodes.length,1);assert.equal(r.result.viewId,42);assert.match(call('exploreUI',{viewId:99}).error,/view_not_visible/);
+// Exact target binding and native teleport checks, independent of UI coordinates.
+Object.assign(labels,{16:'传送石',17:'采集物',14:'神像',34:'方尖碑',25:'聚魂匣',7:'障碍物'});
+configs.push({id:100,type:16,ins_id:10},{id:101,type:16,ins_id:10},{id:102,type:16,ins_id:20},
+ {id:110,type:17,ins_id:10},{id:111,type:14,ins_id:10},{id:112,type:34,ins_id:10},{id:113,type:25,ins_id:10},{id:114,type:7,ins_id:10});
+let status=new Map([[100,3],[101,1],[102,3],[110,1],[111,1],[112,1],[113,1],[114,1]]),dynamicId=110,interactions=0,teleported=null,nearEnemy=false,busy=false,dead=false,forbidden=false,mismatch=false;
+wild.GetAreaIdByFieldId=()=>7;
+model.GetSimpleEventInfo=(ins,id)=>status.has(id)?{status:status.get(id)}:null;
+model.GetOutEventInfoByEventId=id=>status.has(id)?{status:status.get(id)}:null;
+model.GetCurDynShowOutEventUID=()=>999;
+model.CheckIsCanTransfer=id=>id===100||id===102;
+const hud={CheckRangeHasMonster:()=>nearEnemy,TriggerFunc(){interactions++;return true;}};
+ctx.OutEventEntityMgr={inst:{GetOutEventEntity:()=>({outEventCfg:configs.find(c=>c.id===dynamicId),GetHud:()=>hud})}};
+ctx.WildModel={inst:{CheckWildSyncMemberOperateForbid:()=>forbidden}};
+ctx.OutEventGeneralModel={inst:{CheckIsAnyOutEventInteract:()=>busy}};
+ctx.CombatMgr={inst:{GetHightestPriorityBattle:()=>({battleData:{CheckCurHeroIsDead:()=>dead}})}};
+ctx.MapModel={inst:{CheckIsCanTransfer:()=>!forbidden,TransferToPos:p=>teleported=p.pos}};
+ctx.MapTool={CalcNoSqrtPathDistance:(a,b)=>(a.x-b.x)**2+(a.z-b.z)**2,GetCommonTpPos:p=>mismatch?{x:p.x+30,z:p.z}:p};
+ctx.OutEventSingleRouteModel={inst:{IsInSingleOutEventRouting:()=>false,singleOutEventRoutingEventId:null}};
+assert.equal(call('exploreEvent',{eventId:110}).result.interaction.canInteract,true);
+assert.equal(call('exploreInteract',{eventId:110}).result.requested,true);assert.equal(interactions,1);
+dynamicId=111;assert.match(call('exploreInteract',{eventId:110}).error,/target_mismatch/);assert.equal(interactions,1);
+assert.equal(call('exploreInteract',{eventId:111}).result.requested,true);assert.equal(interactions,2);
+dynamicId=112;assert.match(call('exploreInteract',{eventId:112}).error,/not_authorized/);
+dynamicId=113;assert.match(call('exploreInteract',{eventId:113}).error,/not_authorized/);assert.equal(interactions,2);
+dynamicId=114;assert.equal(call('exploreInteract',{eventId:114}).result.requested,true);
+nearEnemy=true;assert.match(call('exploreInteract',{eventId:114}).error,/nearby_enemies/);nearEnemy=false;
+busy=true;assert.match(call('exploreInteract',{eventId:114}).error,/interaction_in_progress/);busy=false;
+dead=true;assert.match(call('exploreInteract',{eventId:114}).error,/hero_dead/);dead=false;
+status.set(114,0);ctx.types.outevent_status.unable=0;assert.match(call('exploreInteract',{eventId:114}).error,/prerequisite_unmet/);status.set(114,1);
+ctx.testLocation.heroPos.x=100;assert.match(call('exploreInteract',{eventId:114}).error,/out_of_range/);ctx.testLocation.heroPos.x=1;
+ctx.UIMgr.inst.GetOpenViewOrder=()=>90000;assert.match(call('exploreInteract',{eventId:114}).error,/modal_open/);assert.match(call('exploreTeleport',{eventId:100}).error,/modal_open/);ctx.UIMgr.inst.GetOpenViewOrder=()=>1;
+assert.match(call('exploreTeleport',{eventId:112}).error,/stone_required/);assert.match(call('exploreTeleport',{eventId:101}).error,/not_activated/);assert.match(call('exploreTeleport',{eventId:102}).error,/field_locked/);assert.equal(teleported,null);
+forbidden=true;assert.match(call('exploreTeleport',{eventId:100}).error,/forbidden/);forbidden=false;
+mismatch=true;assert.match(call('exploreTeleport',{eventId:100}).error,/target_mismatch/);assert.equal(teleported,null);mismatch=false;
+assert.equal(call('exploreTeleport',{eventId:100}).result.completed,false);assert.equal(teleported.x,1);assert.equal(teleported.z,2);
+let stones=call('exploreTeleports',{areaId:7,eventId:110}).result;assert.equal(stones.teleports.length,1);assert.equal(stones.nearest.eventId,100);
+assert.match(call('exploreTeleports',{areaId:8,eventId:110}).error,/target_area_mismatch/);
+assert.match(call('exploreEvent',{eventId:99999}).error,/unknown_event/);assert.match(call('exploreEvent',{eventId:-1}).error,/invalid_event_id/);
+console.log('PASS exact dynamic identity, statues/barriers, excluded targets, blockers, free native teleport, locked/unactivated/mismatched stones and ranked data');
 console.log('PASS exploration map status, excluded events, locked fields, stale/hidden UI, movement validation');
 
 console.log('PASS native config binding:',configBinding);

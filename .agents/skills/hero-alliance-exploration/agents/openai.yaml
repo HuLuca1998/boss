@@ -1,0 +1,4 @@
+interface:
+  display_name: "勇者联盟地图探索"
+  short_description: "通过首领助手 MCP 补齐地图探索、传送和神像，使用数据核验结果"
+  default_prompt: "检查当前区域，完成已授权的剩余探索与神像，排除方尖碑和聚魂匣。"

@@ -154,7 +154,7 @@ import CoreGraphics
         cacheMessage=injector.cacheDescription
         bridge.externalRequest={ [weak self] op,fields in
             guard let self else {throw BridgeFailure(message:"助手已退出")}
-            let mutation=["exploreClick","exploreFollow","exploreMove","exploreStop"].contains(op)
+            let mutation=["exploreClick","exploreFollow","exploreMove","exploreStop","exploreTeleport","exploreInteract"].contains(op)
             if mutation {
                 guard !self.recoveryLocked,!self.working else {throw BridgeFailure(message:"账号保护或维护中，操作暂停")}
                 guard !self.running,!self.targetingEnabled else {throw BridgeFailure(message:"请先停止首领攻略和附近集火，再使用探索 API")}

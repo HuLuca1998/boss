@@ -425,5 +425,14 @@
     "tests": "Local five Runtime/MCP suites and seven-profile cache tests passed, including read-only current Main-66751 resolution. GitHub Checks45995573617 and Signed Release45995574380 passed full suites, signed build and installer verification/rejection/replacement/rollback.",
     "deployment": "Stable https://github.com/HuLuca1998/boss/releases/tag/v1.5.9; official ZIP SHA256e5179aa2032891ba79e0336c15a3411c60e5f605c3bf3648b325fd98a822577a. Downloaded ZIP+checksum, SHA256 and archive policy passed; fixed signer/version verifier and deep strict codesign passed on isolated extracted bundle. User handles local installation and testing.",
     "limits": "Publication only as requested by user; user handles update, reinjection and gameplay tests. No local installation, game restart or live keyboard test."
+  },
+  "exploration_data_api_1_6_0": {
+    "date": "2026-11-30",
+    "version": "1.6.0",
+    "build": 47,
+    "scope": "Data-first event inspection, exact native HUD interaction, activated-stone teleport, native path-cost planning, bounded generic controller and project skill.",
+    "tests": "Runtime checks passed for both ConfigMgr bindings; exact-target, excluded events, prerequisite/scene/modal/enemy/death/interaction gates; native teleport eligibility, locked/unactivated/mismatched destinations; MCP13 tools protocol/schemas; planner exclusions and native-cost ordering; external bridge allowlist and seven supported cache profiles; skill validator passed.",
+    "deployment": "Pending Signed Release and local official update/reinjection; not yet claimed live for new endpoints.",
+    "limits": "Current region completion was verified with existing MCP/UI. Positive interaction on unfinished events using new endpoint needs a future unfinished permitted event; do not reopen completed content or claim unperformed live validation."
   }
 }

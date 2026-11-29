@@ -1,0 +1,12 @@
+import assert from 'node:assert/strict';
+import {chooseEvent,chooseTeleport,summarize} from '../../scripts/exploration-plan.mjs';
+const event=(eventId,type,extra={})=>({eventId,type,allowed:[1,17].includes(type),observed:true,status:1,done:false,position:{x:eventId,z:0},...extra});
+const map={areaId:9,fields:[{fieldId:1,unlocked:true,events:[event(1,25),event(2,34),event(3,14),event(4,17),event(5,1,{done:true})]},{fieldId:2,unlocked:false,events:[event(6,17)]}]};
+const state={location:{heroPos:{x:0,z:0}}};
+assert.equal(chooseEvent(map,state,{}).eventId,4);assert.equal(chooseEvent(map,state,{statues:true}).eventId,3);
+assert.equal(summarize(map,{statues:true}).complete,false);assert.deepEqual(summarize(map,{}).remaining.map(e=>e.eventId),[4]);
+const stones={teleports:[{eventId:1,canTransfer:false,pathCost:1,distanceToTarget:1},{eventId:2,canTransfer:true,pathCost:2,distanceToTarget:50},{eventId:3,canTransfer:true,pathCost:3,distanceToTarget:10}]};
+assert.equal(chooseTeleport(stones,{x:500,z:0},{x:0,z:0}).eventId,2);assert.equal(chooseTeleport(stones,{x:30,z:0},{x:0,z:0}),null);
+map.fields[0].events.forEach(e=>{if(e.type!==25&&e.type!==34)e.done=true;});assert.equal(summarize(map,{statues:true}).complete,false);
+map.fields[1].unlocked=true;map.fields[1].events[0].done=true;assert.equal(summarize(map,{statues:true}).complete,true);
+console.log('PASS planner exclusions, explicit statue scope, locked regions, native-cost ranking and transfer savings');

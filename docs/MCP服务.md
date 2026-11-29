@@ -54,3 +54,9 @@ node scripts/test-exploration-live.mjs --move
 模拟测试覆盖真实 SDK 协议握手、工具schema、参数拒绝、错误、图像内容、流式进度和资源读取。live-test 连接已安装正式包和实际游戏；移动实测只允许已经验证的入口附近短距离往返，避免误用到其他位置。新地图采集、宝箱、传送石和Boss成功完成必须等开放后按实际状态验证。
 
 参考：[官方SDK传输说明](https://ts.sdk.modelcontextprotocol.io/server)、[MCP进度通知](https://modelcontextprotocol.io/specification/2025-11-25/basic/utilities/progress)、[Codex MCP配置](https://developers.openai.com/codex/mcp)。
+
+## 1.6.0 新增工具
+
+`game_event`（只读精确事件检查）、`game_teleports`（只读传送石规划）、`game_teleport`（按已激活石 ID 原生传送）、`game_interact`（按精确事件 ID 原生放大镜交互）。共13个工具。地图与交互不再依赖截图定位；原有通用 UI 工具作为确有必要时的回退。新工具需更新正式包并重新注入；已有聊天未热加载时可用 `node mcp/call.mjs 工具名 JSON` 经真实 MCP 调用。
+
+可复用项目技能为 `.agents/skills/hero-alliance-exploration/SKILL.md`，有界控制器为 `scripts/explore-area.mjs`。排除方尖碑和聚魂匣，神像须用户授权。所有操作均需再次读取实际状态验证。

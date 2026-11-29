@@ -8,7 +8,12 @@ const game={async request(op,fields){calls.push({op,fields});if(op==='exploreSta
 const server=createServer(game),client=new Client({name:'test',version:'1'});
 const [a,b]=InMemoryTransport.createLinkedPair();await server.connect(a);await client.connect(b);
 try{
- const listed=await client.listTools();assert.equal(listed.tools.length,9);assert(listed.tools.find(t=>t.name==='game_state').annotations.readOnlyHint);assert.equal(listed.tools.find(t=>t.name==='game_move').annotations.readOnlyHint,false);
+ const listed=await client.listTools();assert.equal(listed.tools.length,13);assert(listed.tools.find(t=>t.name==='game_state').annotations.readOnlyHint);assert.equal(listed.tools.find(t=>t.name==='game_move').annotations.readOnlyHint,false);
+ for(const [name,op,readOnly] of [['game_event','exploreEvent',true],['game_teleports','exploreTeleports',true],['game_teleport','exploreTeleport',false],['game_interact','exploreInteract',false]]){
+  assert.equal(listed.tools.find(t=>t.name===name).annotations.readOnlyHint,readOnly);
+  assert.equal((await client.callTool({name,arguments:{eventId:7}})).structuredContent.op,op);
+  const before=calls.length;assert.equal((await client.callTool({name,arguments:{eventId:0}})).isError,true);assert.equal(calls.length,before);
+ }
  assert.equal((await client.callTool({name:'game_map',arguments:{areaId:7}})).structuredContent.op,'exploreMap');
  let r=await client.callTool({name:'game_move',arguments:{x:1,z:2}});assert.equal(r.structuredContent.requested,true);assert.equal(calls.at(-1).fields.x,1);
  r=await client.callTool({name:'game_move',arguments:{x:'bad',z:2}});assert.equal(r.isError,true);assert.equal(calls.at(-1).fields.x,1);

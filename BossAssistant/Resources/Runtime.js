@@ -780,10 +780,82 @@
     visit(root,null,0);
     return {version:1,revision:exploreRevision,at:exploreAt,width:Laya.stage.width,height:Laya.stage.height,truncated:truncated,viewId:m.viewId===undefined ? null : Number(m.viewId),views:views,nodes:rows};
   }
+  function exploreEventConfig(id){
+    if(!Number.isInteger(id)||id<=0)throw Error('invalid_event_id');
+    var c=gameConfig().inst.GetKey(configTable.outevent,id);
+    if(!c)throw Error('unknown_event');
+    return c;
+  }
+  function exploreInteractiveType(c){return [1,6,7,13,14,16,17,19,23,29].indexOf(c.type)>=0 && !/方尖碑|聚魂/.test(OutEventModel.inst.GetEventTypeName(c.type)||'');}
+  function exploreModal(){
+    var result=null,opened=UIMgr.inst._openViews;
+    if(opened&&opened.forEach)opened.forEach(function(v,id){
+      if(!v||!v.gameObject||!v.gameObject.visible||v.gameObject.destroyed)return;
+      var name=v.viewName||(v.viewVo&&v.viewVo.name)||'';
+      if(['NotifyMsgView','NotifyLongMsgView','NotifyScoreUpView','DropItemNotifyView','NotifyTaskUpView'].indexOf(name)>=0)return;
+      if(typeof UIMgr.inst.GetOpenViewOrder==='function'&&UIMgr.inst.GetOpenViewOrder(v)>=80000)result={id:v.viewVo?v.viewVo.id:Number(id),name:name};
+    });
+    return result;
+  }
+  function exploreDistance(a,b){return a&&b?Math.hypot(a.x-b.x,a.z-b.z):null;}
+  function exploreEvent(m){
+    var c=exploreEventConfig(m.eventId),model=OutEventModel.inst,wild=WildIdleModel.inst;
+    var info=model.GetSimpleEventInfo(c.ins_id,c.id),live=model.GetOutEventInfoByEventId(c.id),status=live?live.status:info?info.status:null;
+    var p=model.GetOutEventPosByEventId(c.id),loc=locationSnapshot(),field=wild.GetFieldIdByInsId(c.ins_id);
+    var uid=typeof model.GetCurDynShowOutEventUID==='function'?model.GetCurDynShowOutEventUID():null;
+    var entity=uid!=null&&typeof OutEventEntityMgr!=='undefined'?OutEventEntityMgr.inst.GetOutEventEntity(uid):null;
+    var matched=!!(entity&&entity.outEventCfg&&entity.outEventCfg.id===c.id),hud=matched&&typeof entity.GetHud==='function'?entity.GetHud():null;
+    var modal=exploreModal(),reason=null,done=!!info&&info.status===types.outevent_status.got;
+    if(!exploreInteractiveType(c))reason='event_not_authorized';
+    else if(!wild.CheckFieldIsUnlock(field))reason='field_locked';
+    else if(done)reason='event_already_done';
+    else if(!info&&!live)reason='event_unobserved';
+    else if(assist.locked||targeting.locked)reason='account_locked';
+    else if(!loc.ready||loc.kind!=='wild')reason='scene_not_ready';
+    else if(modal)reason='modal_open';
+    else if(!matched)reason='dynamic_target_mismatch';
+    else if(exploreDistance(loc.heroPos,p)===null||exploreDistance(loc.heroPos,p)>15)reason='target_out_of_range';
+    else if(!hud||typeof hud.TriggerFunc!=='function')reason='native_interaction_unavailable';
+    else if(status===types.outevent_status.unable)reason='prerequisite_unmet';
+    else if(typeof WildModel!=='undefined'&&WildModel.inst.CheckWildSyncMemberOperateForbid(false))reason='party_operation_forbidden';
+    else if(typeof OutEventGeneralModel!=='undefined'&&OutEventGeneralModel.inst.CheckIsAnyOutEventInteract())reason='interaction_in_progress';
+    else if(typeof hud.CheckRangeHasMonster==='function'&&hud.CheckRangeHasMonster())reason='nearby_enemies';
+    else {var battle=CombatMgr.inst.GetHightestPriorityBattle();if(battle&&battle.battleData&&battle.battleData.CheckCurHeroIsDead())reason='hero_dead';}
+    var route=OutEventSingleRouteModel.inst,barriers=[];
+    model.GetOutEventCfgListByInsId(c.ins_id).forEach(function(b){
+      if([7,13,23].indexOf(b.type)<0||b.id===c.id)return;
+      var info=model.GetSimpleEventInfo(b.ins_id,b.id);if(!info||info.status===types.outevent_status.got)return;
+      var bp=model.GetOutEventPosByEventId(b.id);
+      barriers.push({eventId:b.id,type:b.type,status:info.status,distanceToHero:exploreDistance(loc.heroPos,bp),position:{x:bp.x,z:bp.z},condition:b.trigger_limit||null});
+    });
+    return {version:1,at:Date.now(),eventId:c.id,fieldId:field,type:c.type,typeName:model.GetEventTypeName(c.type),
+      position:{x:p.x,y:p.y,z:p.z},distance:exploreDistance(loc.heroPos,p),observed:!!(info||live),status:status,done:done,
+      authorized:exploreInteractiveType(c),conditions:{trigger:c.trigger_limit||null,description:c.trigger_limit_desc?L(c.trigger_limit_desc):null},
+      route:{active:route.IsInSingleOutEventRouting(),eventId:route.singleOutEventRoutingEventId||null,targetWalkable:MapPathMgr.inst.CheckIsMapReachable(p.x,p.z),candidateBarriers:barriers},
+      interaction:{canInteract:reason===null,reason:reason,dynamicUid:uid,dynamicEventId:entity&&entity.outEventCfg?entity.outEventCfg.id:null,modal:modal}};
+  }
+  function exploreTeleports(m){
+    var area=m.areaId,targetConfig=m.eventId===undefined?null:exploreEventConfig(m.eventId);
+    if(targetConfig){var targetArea=WildIdleModel.inst.GetAreaIdByFieldId(WildIdleModel.inst.GetFieldIdByInsId(targetConfig.ins_id));if(area!==undefined&&Number(area)!==targetArea)throw Error('target_area_mismatch');area=targetArea;}
+    var map=exploreMap({areaId:area}),target=targetConfig?OutEventModel.inst.GetOutEventPosByEventId(targetConfig.id):map.location.heroPos;
+    if(!target)throw Error('scene_not_ready');
+    var nativeCost=typeof MapTool!=='undefined'&&typeof MapTool.CalcNoSqrtPathDistance==='function';
+    var rows=[];
+    map.fields.forEach(function(f){if(!f.unlocked)return;f.events.forEach(function(e){
+      if(e.type!==16||!e.observed||!e.done||!e.position)return;
+      var can=typeof OutEventModel.inst.CheckIsCanTransfer==='function'&&OutEventModel.inst.CheckIsCanTransfer(e.eventId);
+      var cost=nativeCost?MapTool.CalcNoSqrtPathDistance(new Laya.Vector3(target.x,0,target.z),new Laya.Vector3(e.position.x,0,e.position.z)):Math.pow(exploreDistance(target,e.position),2);
+      rows.push({eventId:e.eventId,fieldId:f.fieldId,position:e.position,canTransfer:can,distanceToTarget:exploreDistance(target,e.position),pathCost:Number.isFinite(cost)?cost:null});
+    });});
+    rows.sort(function(a,b){return Number(b.canTransfer)-Number(a.canTransfer)||(a.pathCost===null?Infinity:a.pathCost)-(b.pathCost===null?Infinity:b.pathCost);});
+    return {version:1,areaId:map.areaId,target:{x:target.x,z:target.z},costMetric:nativeCost?'native_path_cost':'euclidean_squared',teleports:rows,nearest:rows.find(function(r){return r.canTransfer;})||null};
+  }
   function exploreDispatch(m){
     if(m.op==='exploreMap')return exploreMap(m);
     if(m.op==='exploreUI')return exploreUI(m);
     if(m.op==='exploreState')return exploreState();
+    if(m.op==='exploreEvent')return exploreEvent(m);
+    if(m.op==='exploreTeleports')return exploreTeleports(m);
     if(m.op==='exploreRender'){
       var stage=Laya.stage,w=Math.ceil(stage.width),h=Math.ceil(stage.height),data=null;
       if(!(w>0&&h>0&&w*h<=5000000))throw Error('render_size_unsupported');
@@ -795,6 +867,29 @@
     if(assist.locked || targeting.locked)throw Error('account_locked');
     if(m.op==='exploreStop'){OutEventSingleRouteModel.inst.QuitSingleOutEventRouting();OutEventRouteModel.inst.QuitOutEventRouting();OutEventModel.inst.StopWholeMapOutEventFollow();OutEventModel.inst.StopHideMapOutEventFollow();return dispatch({op:'stop'});}
     requireHuntScene(WildIdleModel.inst.GetCurAreaId());
+    if(m.op==='exploreInteract'){
+      var event=exploreEvent(m);
+      if(!event.interaction.canInteract)throw Error(event.interaction.reason);
+      // Use the same entity HUD handler as the native magnifier. No packets or status writes.
+      var entity=OutEventEntityMgr.inst.GetOutEventEntity(event.interaction.dynamicUid);
+      if(!entity||!entity.outEventCfg||entity.outEventCfg.id!==m.eventId)throw Error('dynamic_target_mismatch');
+      var accepted=entity.GetHud().TriggerFunc();
+      return {requested:accepted!==false,eventId:m.eventId,completed:false};
+    }
+    if(m.op==='exploreTeleport'){
+      var c=exploreEventConfig(m.eventId),model=OutEventModel.inst,field=WildIdleModel.inst.GetFieldIdByInsId(c.ins_id);
+      if(c.type!==16)throw Error('teleport_stone_required');
+      if(!WildIdleModel.inst.CheckFieldIsUnlock(field))throw Error('field_locked');
+      var info=model.GetSimpleEventInfo(c.ins_id,c.id);
+      if(!info||info.status!==types.outevent_status.got||!model.CheckIsCanTransfer(c.id))throw Error('teleport_not_activated');
+      if(exploreModal())throw Error('modal_open');
+      if(typeof MapModel==='undefined'||!MapModel.inst.CheckIsCanTransfer())throw Error('native_teleport_forbidden');
+      var p=model.GetOutEventPosByEventId(c.id),pos=new Laya.Vector3(p.x,p.y,p.z),nativePos=MapTool.GetCommonTpPos(pos);
+      if(!nativePos||exploreDistance(nativePos,pos)>1)throw Error('native_teleport_target_mismatch');
+      model.StopWholeMapOutEventFollow();model.StopHideMapOutEventFollow();
+      MapModel.inst.TransferToPos({pos:pos});
+      return {requested:true,eventId:c.id,target:{x:pos.x,z:pos.z},completed:false};
+    }
     if(m.op==='exploreClick'){
       if(m.revision!==exploreRevision || Date.now()-exploreAt>10000)throw Error('stale_ui_snapshot');
       var n=exploreNodes[String(m.nodeId)];
@@ -836,7 +931,7 @@
   }
 
   function dispatch(m) {
-    if(['exploreMap','exploreUI','exploreState','exploreRender','exploreClick','exploreFollow','exploreMove','exploreStop'].indexOf(m.op)>=0)return exploreDispatch(m);
+    if(['exploreMap','exploreUI','exploreState','exploreRender','exploreClick','exploreFollow','exploreMove','exploreStop','exploreEvent','exploreTeleports','exploreTeleport','exploreInteract'].indexOf(m.op)>=0)return exploreDispatch(m);
     if(['targetMode','targetTick','targetSelect'].indexOf(m.op)>=0)return targetDispatch(m);
     if(m.op==='assistStatus')return assistStatus();
     if(m.op==='assistRun')return assistRun(m);
