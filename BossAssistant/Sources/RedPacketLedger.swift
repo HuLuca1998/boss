@@ -31,6 +31,18 @@ struct PacketRecord:Codable,Equatable {
     var channelName:String {channel==1000 ? "世界" : channel==1004 ? "联盟" : "其他"}
     var moneyName:String {currencyName ?? currencyId.map{"货币\($0)"} ?? "未知货币"}
 }
+struct RedPacketDay: Identifiable {
+    let id: Date
+    var count = 0
+    var amounts: [String: Double] = [:]
+
+    static var calendar: Calendar {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = TimeZone(identifier: "Asia/Shanghai") ?? .gmt
+        return calendar
+    }
+}
+
 struct RedPacketLedger:Codable {
     private(set) var records:[PacketRecord]=[]
     mutating func merge(_ incoming:[PacketRecord])->[PacketRecord] {
@@ -53,6 +65,24 @@ struct RedPacketLedger:Codable {
         for r in records where r.confirmed {sums[r.moneyName,default:0]+=r.myAmount ?? 0}
         return sums
     }
+    func last30Days(through now: Date = .now) -> [RedPacketDay] {
+        let calendar = RedPacketDay.calendar
+        let today = calendar.startOfDay(for: now)
+        var days = (-29...0).compactMap { offset in
+            calendar.date(byAdding: .day, value: offset, to: today).map { RedPacketDay(id: $0) }
+        }
+        let indices = Dictionary(uniqueKeysWithValues: days.enumerated().map { ($0.element.id, $0.offset) })
+        for packet in records where packet.confirmed {
+            let timestamp = packet.attempted ? packet.sentAt ?? packet.seenAt : packet.seenAt
+            guard timestamp.isFinite, let amount = packet.myAmount, amount.isFinite else { continue }
+            let date = Date(timeIntervalSince1970: timestamp / 1000)
+            guard date <= now, let index = indices[calendar.startOfDay(for: date)] else { continue }
+            days[index].count += 1
+            days[index].amounts[packet.moneyName, default: 0] += amount
+        }
+        return days
+    }
+
     func readable()->String {
         let formatter=ISO8601DateFormatter();formatter.timeZone=TimeZone(identifier:"Asia/Shanghai")
         func number(_ value:Double)->String {String(format:"%g",value)}

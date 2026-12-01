@@ -3,6 +3,7 @@ import AppKit
 
 struct MainView:View {
     @ObservedObject var model:AppModel
+    @Environment(\.openWindow) private var openWindow
     @State private var showInject=false
     @State private var showRestore=false
     @State private var showEvents=false
@@ -28,6 +29,7 @@ struct MainView:View {
                     Button{showRestore=true} label:{Label("还原原始脚本",systemImage:"arrow.uturn.backward")}.disabled(model.working || !model.injected)
                     Button{NearbyTargetPanel.present(model:model)} label:{Label("附近怪物 / 集火",systemImage:"scope")}
                     Button{showSettings=true} label:{Label("设置",systemImage:"gearshape")}
+                    Button{openWindow(id:"red-packet-statistics")} label:{Label("红包统计",systemImage:"chart.xyaxis.line")}
                     Button{showEvents=true} label:{Label("事件记录",systemImage:"list.bullet.rectangle")}
                 }.buttonStyle(.plain).font(.system(size:12)).foregroundStyle(.secondary).padding(22)
             }.frame(width:218).background(Color(red:0.075,green:0.09,blue:0.11))
@@ -154,7 +156,29 @@ final class AppDelegate:NSObject,NSApplicationDelegate {
 }
 @main struct BossAssistantApp:App {
     @NSApplicationDelegateAdaptor(AppDelegate.self) var delegate
-    var body:some Scene{WindowGroup("首领助手"){MainView(model:.shared)}.defaultSize(width:1120,height:790).windowResizability(.contentMinSize).commands{CommandGroup(replacing:.newItem){};CommandMenu("游戏"){Button("重新检测"){Task{await AppModel.shared.detect()}}.keyboardShortcut("r");Button("停止攻击"){Task{await AppModel.shared.stopAttack()}}.keyboardShortcut(".");Divider();Button("注入脚本"){Task{await AppModel.shared.inject()}}}}}
+    @Environment(\.openWindow) private var openWindow
+
+    var body: some Scene {
+        WindowGroup("首领助手") { MainView(model: .shared) }
+            .defaultSize(width: 1120, height: 790)
+            .windowResizability(.contentMinSize)
+            .commands {
+                CommandGroup(replacing: .newItem) {}
+                CommandMenu("游戏") {
+                    Button("重新检测") { Task { await AppModel.shared.detect() } }.keyboardShortcut("r")
+                    Button("停止攻击") { Task { await AppModel.shared.stopAttack() } }.keyboardShortcut(".")
+                    Divider()
+                    Button("注入脚本") { Task { await AppModel.shared.inject() } }
+                }
+                CommandMenu("红包") {
+                    Button("红包统计") { openWindow(id: "red-packet-statistics") }
+                }
+            }
+        Window("红包统计", id: "red-packet-statistics") {
+            RedPacketStatisticsView(model: .shared)
+        }
+        .defaultSize(width: 840, height: 740)
+    }
 }
 
 struct BossFilterControls:View {
