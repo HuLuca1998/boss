@@ -56,12 +56,13 @@ struct RedPacketStatisticsView: View {
         _ title: String, unit: String, days: [RedPacketDay], color: Color,
         value: (RedPacketDay) -> Double
     ) -> some View {
-        let maximum = days.map(value).max() ?? 0
+        let values = days.map(value)
+        let maximum = values.max() ?? 0
         return VStack(alignment: .leading, spacing: 10) {
             Text("\(title)（\(unit)）").font(.headline)
             Chart {
                 ForEach(days.indices, id: \.self) { index in
-                    LineMark(x: .value("日期序号", index), y: .value(unit, value(days[index])))
+                    LineMark(x: .value("日期序号", index), y: .value(unit, values[index]))
                         .foregroundStyle(color)
                 }
             }
@@ -72,7 +73,9 @@ struct RedPacketStatisticsView: View {
                     AxisGridLine()
                     AxisTick()
                     if let index = mark.as(Int.self), days.indices.contains(index) {
-                        AxisValueLabel { Text(days[index].id.formatted(dayFormat)) }
+                        AxisValueLabel(anchor: index == 29 ? .topTrailing : .topLeading, collisionResolution: .disabled) {
+                            Text(days[index].id.formatted(dayFormat))
+                        }
                     }
                 }
             }
