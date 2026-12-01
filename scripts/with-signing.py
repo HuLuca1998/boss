@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Run a trusted build command with the repository's encrypted signing identity."""
+from getpass import getpass
 import os
 from pathlib import Path
 import secrets
@@ -16,15 +17,22 @@ def run(*args, **kwargs):
     return subprocess.run(args, check=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=60, **kwargs)
 
 def main():
+    args = sys.argv[1:]
+    prompt = args[:1] == ['--prompt-password']
+    if prompt:
+        args = args[1:]
+    if not args:
+        raise SystemExit('A build command is required')
     password = os.environ.pop('BOSS_SIGNING_PASSWORD', '')
-    if not password or len(sys.argv) < 2:
-        raise SystemExit('Signing password and build command are required')
+    if not password and prompt and sys.stdin.isatty() and sys.stderr.isatty():
+        password = getpass('Password for the encrypted signing identity: ')
+    if not password:
+        raise SystemExit('The encrypted signing identity requires its separately backed up password')
     original = run('security', 'list-keychains', '-d', 'user').stdout.decode()
     keychains = [line.strip().strip('"') for line in original.splitlines() if line.strip()]
     certificate = ROOT / 'signing/BossAssistant.cer'
     ci = os.environ.get('GITHUB_ACTIONS') == 'true'
-    trust_command = ['sudo', '-n', 'security'] if ci else ['security']
-    trust_domain = ['-d'] if ci else []
+    trust_command = ['sudo', '-n', 'security']
     expected = (ROOT / 'BossAssistant/SigningIdentity.txt').read_text().strip()
     with tempfile.TemporaryDirectory(prefix='boss-signing-') as folder:
         directory = Path(folder)
@@ -43,20 +51,23 @@ def main():
                 '-T', '/usr/bin/codesign', '-T', '/usr/bin/security')
             identity.unlink()
             run('security', 'list-keychains', '-d', 'user', '-s', keychain, *keychains)
-            run(*trust_command, 'add-trusted-cert', *trust_domain, '-r', 'trustRoot', '-p', 'codeSign', '-k', keychain, str(certificate))
-            trusted = True
+            # Hosted runners can change admin trust for the lifetime of the VM.
+            # A local build uses the Mac's existing certificate trust settings.
+            if ci:
+                run(*trust_command, 'add-trusted-cert', '-d', '-r', 'trustRoot', '-p', 'codeSign', '-k', keychain, str(certificate))
+                trusted = True
             run('security', 'set-key-partition-list', '-S', 'apple-tool:,apple:,codesign:',
                 '-s', '-k', keychain_password, keychain)
             identities = run('security', 'find-identity', '-v', '-p', 'codesigning', keychain).stdout.decode()
             if expected not in identities:
-                raise RuntimeError('Imported identity does not match pinned fingerprint')
+                raise SystemExit('The pinned signing identity is unavailable; check certificate trust and fingerprint')
             print('Pinned signing identity verified', flush=True)
-            return subprocess.run(sys.argv[1:], cwd=ROOT).returncode
+            return subprocess.run(args, cwd=ROOT).returncode
         finally:
             # Always attempt every cleanup, even if macOS trust removal stalls.
             cleanup = []
             if trusted:
-                cleanup.append([*trust_command, 'remove-trusted-cert', *trust_domain, str(certificate)])
+                cleanup.append([*trust_command, 'remove-trusted-cert', '-d', str(certificate)])
             cleanup.extend([
                 ['security', 'list-keychains', '-d', 'user', '-s', *keychains],
                 ['security', 'delete-keychain', keychain],

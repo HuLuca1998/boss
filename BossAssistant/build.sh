@@ -11,7 +11,8 @@ if ! security find-identity -v -p codesigning | /usr/bin/grep -Fq "$SIGNING_IDEN
   print -u2 "固定签名证书不可用。请恢复本地签名证书，构建不会退回临时签名。"
   exit 1
 fi
-SDK_PATH=$(xcrun --sdk macosx --show-sdk-path)
+SDK_PATH=${BOSS_MACOS_SDK:-$(xcrun --sdk macosx --show-sdk-path)}
+[[ -d "$SDK_PATH" ]] || { print -u2 "macOS SDK 路径无效";exit 1; }
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources" "$APP/Contents/Helpers"
 swiftc -sdk "$SDK_PATH" -target arm64-apple-macosx14.0 -swift-version 5 -O -parse-as-library "$ROOT"/Sources/*.swift -o "$APP/Contents/MacOS/BossAssistant" -framework SwiftUI -framework AppKit -framework Network -framework CryptoKit
 cp "$ROOT"/Resources/* "$APP/Contents/Resources/"
