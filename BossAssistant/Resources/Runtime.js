@@ -7,11 +7,10 @@
   }
   var socket, stopped = false, navigation = null, priorAuto = null, targetedAreaBosses={};
   var keyboard = {enabled:false,pressed:{},eventCount:0,lastEvent:null,lastNativeAt:0};
-  var originalHasKeyDown=null, keyboardInstalled=false, escapeHeld=false, actionHeld={}, keyboardSkillPress=null;
-  function escapeBack(){
-    if(typingText())return {closed:false,reason:'typing'};
+  var originalHasKeyDown=null, keyboardInstalled=false, escapeHeld=false, spaceHeld=false, actionHeld={}, keyboardSkillPress=null;
+  function keyboardTopView(){
     var mgr=UIMgr.inst,map=mgr._openViews,top=null,order=-Infinity,ambiguous=false;
-    if(!map || !map.forEach || typeof mgr.GetOpenViewOrder!=='function')return {closed:false,reason:'unavailable'};
+    if(!map || !map.forEach || typeof mgr.GetOpenViewOrder!=='function')return {reason:'unavailable'};
     map.forEach(function(v){
       if(!v || !v.gameObject || !v.gameObject.visible || v.gameObject.destroyed || typeof v.Layer!=='function')return;
       // Passive toast/damage/reward tickers are also excluded by the game's own view stack checks.
@@ -20,7 +19,58 @@
       var n=mgr.GetOpenViewOrder(v);if(!Number.isFinite(n))return;
       if(n>order){top=v;order=n;ambiguous=false;}else if(n===order)ambiguous=true;
     });
-    if(!top || ambiguous)return {closed:false,reason:'no_safe_top_view'};
+    if(ambiguous)return {reason:'no_safe_top_view'};
+    return {view:top};
+  }
+  function keyboardDungeonExit(){
+    if(typeof RightTopMenuItem==='undefined' || typeof CombatRightTopSubView==='undefined' ||
+      typeof SceneMgr==='undefined' || typeof Scene==='undefined' || typeof CombatMgr==='undefined')return null;
+    var scene=SceneMgr.inst.GetCurSceneType();
+    if(!(scene>0) || scene===Scene.SceneType.Wild || scene===Scene.SceneType.WildSync ||
+      CombatMgr.inst.GetCurRenderSceneType()!==scene)return null;
+    var mgr=UIMgr.inst,exit=null,ambiguous=false;
+    mgr._openViews.forEach(function(view){
+      if(!view || !view.viewVo || mgr.GetView(view.viewVo.id)!==view || !keyboardVisible(view.gameObject))return;
+      var sub=view.combatRightTopSubView || view.rightTopSubView;
+      if(!(sub instanceof CombatRightTopSubView) || sub.rootView!==view || sub.targetScene!==scene ||
+        !keyboardVisible(sub.gameObject) || !Array.isArray(sub._rightTopMenuItemList))return;
+      sub._rightTopMenuItemList.forEach(function(item){
+        if(!(item instanceof RightTopMenuItem) || item.btnType!==0 || !item.isActive ||
+          item.strategy!==RightTopMenuItem.btnStrategies.get(0) ||
+          item.OnclickBtnClick!==RightTopMenuItem.prototype.OnclickBtnClick ||
+          !keyboardVisible(item.gameObject) || !keyboardVisible(item.clickBtn) || item.clickBtn.disabled)return;
+        if(exit)ambiguous=true;else exit={item:item,viewId:view.viewVo.id};
+      });
+    });
+    if(!exit || ambiguous)return null;
+    exit.item.OnclickBtnClick();
+    return {closed:false,action:'dungeonExit',viewId:exit.viewId};
+  }
+  function keyboardConfirmDungeonExit(){
+    if(typingText())return {requested:false,reason:'typing'};
+    if(assist.locked || targeting.locked)return {requested:false,reason:'account_locked'};
+    var mgr=UIMgr.inst,top=keyboardTopView().view;
+    if(typeof NotifySureView==='undefined' || !(top instanceof NotifySureView) || mgr.GetView(1004)!==top ||
+      top.OnrightBtnClick!==NotifySureView.prototype.OnrightBtnClick)return {requested:false,reason:'no_exit_dialog'};
+    var args=top.args;
+    if(!args || args.title!==L('instance_tips22') || args.confirmText!==L('instance_tips25') ||
+      [L('instance_tips23'),L('instance_tips55')].indexOf(args.content)<0 ||
+      typeof args.confirmFun!=='function' || !keyboardVisible(top.rightBtn) || top.rightBtn.disabled ||
+      !keyboardVisible(top.leftBtn))return {requested:false,reason:'no_exit_dialog'};
+    top.OnrightBtnClick();
+    return {requested:true,action:'confirmDungeonExit'};
+  }
+  function escapeBack(){
+    if(typingText())return {closed:false,reason:'typing'};
+    var mgr=UIMgr.inst,stack=keyboardTopView(),top=stack.view;
+    if(stack.reason)return {closed:false,reason:stack.reason};
+    if(!top){
+      if(!assist.locked && !targeting.locked){
+        var exit=keyboardDungeonExit();
+        if(exit)return exit;
+      }
+      return {closed:false,reason:'no_safe_top_view'};
+    }
     var cfg=top.viewVo,sub=null,action=null;
     if(!cfg || mgr.GetView(cfg.id)!==top)return {closed:false,reason:'stale'};
     // Only original return handlers. Never invoke confirmation, purchase or claim handlers.
@@ -943,7 +993,7 @@
     if(m.op==='assistStatus')return assistStatus();
     if(m.op==='assistRun')return assistRun(m);
     if(m.op==='keyboardMode') {
-      cancelKeyboardSkill();escapeHeld=false;actionHeld={};
+      cancelKeyboardSkill();escapeHeld=false;spaceHeld=false;actionHeld={};
       if(m.enabled===true)installKeyboard();
       clearArrowKeys();keyboard.enabled=m.enabled===true;
       if(keyboard.enabled && m.preserveNavigation!==true){navigation=null;EventFollowMgr.inst.ClearEventFollow();}
@@ -951,9 +1001,17 @@
     }
     if(m.op==='keyboardKeys') {
       if(!keyboard.enabled)throw Error('keyboard_disabled');
-      var escapeDown=Array.isArray(m.keys) && m.keys.indexOf(27)>=0;
-      if(escapeDown && !escapeHeld){escapeHeld=true;keyboard.lastEscape=escapeBack();keyboard.lastEscape.at=Date.now();}else escapeHeld=escapeDown;
-      keyboardActions(Array.isArray(m.keys)?m.keys:[]);
+      var keys=Array.isArray(m.keys)?m.keys:[];
+      var escapeDown=keys.indexOf(27)>=0,spaceDown=keys.indexOf(32)>=0;
+      if(escapeDown && !escapeHeld){
+        try{keyboard.lastEscape=escapeBack();}catch(e){keyboard.lastEscape={closed:false,reason:'unavailable'};}
+        keyboard.lastEscape.at=Date.now();
+      }else if(spaceDown && !spaceHeld && !escapeDown){
+        try{keyboard.lastAction=keyboardConfirmDungeonExit();}catch(e){keyboard.lastAction={requested:false,reason:'unavailable'};}
+        keyboard.lastAction.code=32;keyboard.lastAction.at=Date.now();
+      }
+      escapeHeld=escapeDown;spaceHeld=spaceDown;
+      keyboardActions(keys);
       clearArrowKeys();keyboard.lastNativeAt=Date.now();
       if(!typingText())(Array.isArray(m.keys)?m.keys:[]).forEach(function(code){if([37,38,39,40].indexOf(code)>=0)keyboard.pressed[code]=true;});
       keyboard.eventCount++;keyboard.lastEvent={keys:Object.keys(keyboard.pressed).map(Number),time:Date.now(),source:'native'};

@@ -23,7 +23,7 @@ struct Snapshot:Codable {
     let isTeleporting:Bool?
     let runtimeVersion:Int?
 }
-struct EscapeStatus:Codable {let closed:Bool;let reason:String?;let viewId:Int?;let at:Double}
+struct EscapeStatus:Codable {let closed:Bool;var action:String?=nil;let reason:String?;let viewId:Int?;let at:Double}
 struct KeyboardActionStatus:Codable {let requested:Bool;let reason:String?;let action:String?;let slot:Int?;let code:Int;let at:Double}
 struct KeyboardStatus:Codable {let enabled:Bool;let pressed:[Int]?;let sceneType:Int?;let escape:EscapeStatus?;var action:KeyboardActionStatus?=nil}
 struct CatalogBoss:Codable {

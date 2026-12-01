@@ -49,6 +49,54 @@ open.set(1005,{viewVo:{id:1005,name:'NotifyMsgView'},gameObject:{visible:true},L
 sendKeys([27]);assert.equal(returned,4,'passive game message layer must not block backpack return');sendKeys([]);
 console.log('PASS: passive message layer ignored without ignoring unknown modal');
 
+// Dungeon exit uses the original visible control and separately confirms its exact dialog.
+{
+  let scene=2, render=2, opened=0, confirmed=0;
+  const strategy={handleClick(){opened++;open.set(1004,new NotifySureView());}};
+  class RightTopMenuItem {
+    static btnStrategies=new Map([[0,strategy]]);
+    btnType=0;isActive=true;strategy=strategy;gameObject={visible:true};clickBtn={visible:true};
+    OnclickBtnClick(){this.strategy.handleClick(this);}
+  }
+  class CombatRightTopSubView {
+    constructor(rootView,item){this.rootView=rootView;this.gameObject={visible:true};this.targetScene=scene;this._rightTopMenuItemList=[item];}
+  }
+  class NotifySureView {
+    viewVo={id:1004};gameObject={visible:true};rightBtn={visible:true};leftBtn={visible:true};
+    args={title:'instance_tips22',content:'instance_tips23',confirmText:'instance_tips25',confirmFun(){confirmed++;}};
+    Layer(){return 'HighLayer';}
+    OnrightBtnClick(){open.delete(1004);this.args.confirmFun();}
+  }
+  const exit=new RightTopMenuItem(),hud={viewVo:{id:2001},gameObject:{visible:true},Layer:()=> 'MainLayer'};
+  hud.combatRightTopSubView=new CombatRightTopSubView(hud,exit);
+  Object.assign(context,{CombatRightTopSubView,RightTopMenuItem,NotifySureView,L:key=>key,
+    Scene:{SceneType:{Wild:1,WildSync:5}},SceneMgr:{inst:{GetCurSceneType:()=>scene}},
+    CombatMgr:{inst:{GetCurRenderSceneType:()=>render}}});
+  open.clear();open.set(2001,hud);
+  const tap=(...keys)=>{sendKeys(keys);const result=socket.last.result;sendKeys([]);return result;};
+  assert.equal(tap(32).action.requested,false,'Space does not open the exit dialog');
+  exit.clickBtn.visible=false;tap(27);assert.equal(opened,0);exit.clickBtn.visible=true;
+  open.set(1137,modal);tap(27);assert.equal(opened,0,'A modal blocks the underlying native exit');open.delete(1137);
+  render=1;tap(27);assert.equal(opened,0,'Scene transition blocks the stale exit');render=2;
+  sendKeys([27,32]);assert.equal(opened,1);assert.equal(confirmed,0,'Same sample cannot open and confirm');
+  sendKeys([32]);assert.equal(confirmed,0,'Space must be pressed anew');sendKeys([]);
+  assert.equal(tap(32).action.action,'confirmDungeonExit');assert.equal(confirmed,1);
+  scene=render=14;
+  delete hud.combatRightTopSubView;
+  hud.rightTopSubView=new CombatRightTopSubView(hud,exit);
+  exit.gameObject.x=183;exit.gameObject.y=92;
+  assert.equal(tap(27).escape.action,'dungeonExit');assert.equal(opened,2,'Alternate HUD layout uses the same control');
+  const confirm=open.get(1004);
+  confirm.args.content='purchase';tap(32);assert.equal(confirmed,1,'Unrelated confirmation is never accepted');
+  confirm.args.content='instance_tips23';
+  chat=true;tap(32);chat=false;assert.equal(confirmed,1,'Typing blocks Space');
+  open.set(1137,modal);tap(32);open.delete(1137);
+  assert.equal(confirmed,1,'Ambiguous covering popup blocks Space');
+  tap(32);assert.equal(confirmed,2);
+  open.clear();
+}
+console.log('PASS: native dungeon exit across HUD layouts, distinct Space confirmation, typing and modal guards');
+
 // Native resolved directions must override raw keys, including expiry and typing.
 command(true);sendKeys([39]);nativeKeys.add(65);nativeKeys.add(68);
 assert.equal(has(65),false);assert.equal(has(68),true);

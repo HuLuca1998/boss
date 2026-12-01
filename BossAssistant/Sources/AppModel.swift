@@ -579,12 +579,15 @@ import CoreGraphics
                     let status=try JSONDecoder().decode(KeyboardStatus.self,from:data)
                     if let result=status.escape,result.at != self.lastEscapeAt {
                         self.lastEscapeAt=result.at
-                        self.log(result.closed ? "ESC：已触发页面返回（\(result.viewId ?? 0)）" : "ESC：未执行返回（\(result.reason ?? "未知")，页面\(result.viewId ?? 0)）")
+                        if result.action == "dungeonExit" {self.log("ESC：已触发副本退出按钮",category:"键盘")}
+                        else {self.log(result.closed ? "ESC：已触发页面返回（\(result.viewId ?? 0)）" : "ESC：未执行返回（\(result.reason ?? "未知")，页面\(result.viewId ?? 0)）")}
                     }
                     if let result=status.action,result.at != self.lastKeyboardActionAt {
                         self.lastKeyboardActionAt=result.at
-                        let label=result.code==81 ? "Q 自动战斗" : "宠物技能 \(result.code-48)"
-                        self.log(result.requested ? "\(label)：已交给游戏原生按钮处理" : "\(label)：未执行（\(result.reason ?? "未知")）",category:"键盘")
+                        if result.code != 32 || result.requested {
+                            let label=result.code==32 ? "空格确认退出副本" : result.code==81 ? "Q 自动战斗" : "宠物技能 \(result.code-48)"
+                            self.log(result.requested ? "\(label)：已交给游戏原生按钮处理" : "\(label)：未执行（\(result.reason ?? "未知")）",category:"键盘")
+                        }
                     }
                     let pressed = !(status.pressed ?? []).isEmpty
                     let wasHeld=self.continuity.movementHeld
