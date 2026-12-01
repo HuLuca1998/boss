@@ -4,6 +4,15 @@ struct SettingsView:View {
     @ObservedObject var model:AppModel
     @Environment(\.dismiss) private var dismiss
     @State private var page=0
+    @State private var redPacketDelayMin = ""
+    @State private var redPacketDelayMax = ""
+
+    private var packetDelayRange: ClosedRange<Int>? {
+        guard let min = Int(redPacketDelayMin), let max = Int(redPacketDelayMax),
+              min >= 0, min <= max, max <= Int(Int32.max) else { return nil }
+        return min...max
+    }
+
     private var otherPopups:[PopupRecord] {
         var seen=Set<Int>()
         return model.popupHistory.filter{![1023,1017,1004,1137,1183,1103].contains($0.viewId) && seen.insert($0.viewId).inserted}
@@ -42,6 +51,30 @@ struct SettingsView:View {
                         Text("只使用对应BOSS钥匙，不购买钥匙，也不使用替代道具；数量变化写入事件记录。").font(.caption).foregroundStyle(.secondary)
                         Divider()
                         Toggle("世界 / 联盟聊天红包自动领取",isOn:$model.redPacketEnabled)
+                        HStack {
+                            Text("红包延迟（毫秒）")
+                            TextField("最短", text: $redPacketDelayMin)
+                                .accessibilityLabel("红包最短延迟")
+                                .frame(width: 88)
+                            Text("至")
+                            TextField("最长", text: $redPacketDelayMax)
+                                .accessibilityLabel("红包最长延迟")
+                                .frame(width: 88)
+                            Button("应用") {
+                                if let range = packetDelayRange {
+                                    model.setRedPacketDelay(min: range.lowerBound, max: range.upperBound)
+                                }
+                            }
+                            .disabled(packetDelayRange == nil || packetDelayRange == model.redPacketDelayRange)
+                        }
+                        .onAppear {
+                            redPacketDelayMin = String(model.redPacketDelayRange.lowerBound)
+                            redPacketDelayMax = String(model.redPacketDelayRange.upperBound)
+                        }
+                        if packetDelayRange == nil {
+                            Text("请输入非负整数，最短延迟须小于或等于最长延迟。")
+                                .font(.caption).foregroundStyle(.orange)
+                        }
                         Text("发现、领取结果和经服务器核验的金额，可在事件记录中查看。").font(.caption).foregroundStyle(.secondary)
                     } else if page==2 {AboutUpdateView()} else {
                         Text("弹窗处理").font(.headline)

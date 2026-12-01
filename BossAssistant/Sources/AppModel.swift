@@ -11,6 +11,20 @@ import CoreGraphics
     }()
     var recoveryLocked:Bool {recoveryPolicy.locked}
     @Published var autoReconnect=UserDefaults.standard.object(forKey:"autoReconnect") as? Bool ?? true {didSet{UserDefaults.standard.set(autoReconnect,forKey:"autoReconnect")}}
+    @Published private(set) var redPacketDelayRange: ClosedRange<Int> = {
+        let saved = UserDefaults.standard.array(forKey: "redPacketDelayRange") as? [Int]
+        if let saved, saved.count == 2, saved[0] >= 0, saved[0] <= saved[1], saved[1] <= Int(Int32.max) {
+            return saved[0]...saved[1]
+        }
+        return 200...3000
+    }()
+
+    func setRedPacketDelay(min: Int, max: Int) {
+        guard min >= 0, min <= max, max <= Int(Int32.max) else { return }
+        redPacketDelayRange = min...max
+        UserDefaults.standard.set([min, max], forKey: "redPacketDelayRange")
+    }
+
     @Published var redPacketEnabled=UserDefaults.standard.object(forKey:"redPacketEnabled") as? Bool ?? true {didSet{UserDefaults.standard.set(redPacketEnabled,forKey:"redPacketEnabled");Task{[weak self] in guard let self,self.connected,!self.working else{return};await self.pollAssistance()}}}
     @Published var replacedConfirmEnabled=UserDefaults.standard.object(forKey:"replacedConfirmEnabled") as? Bool ?? true {didSet{UserDefaults.standard.set(replacedConfirmEnabled,forKey:"replacedConfirmEnabled")}}
     @Published var areaBossEnabled=UserDefaults.standard.object(forKey:"areaBossEnabled") as? Bool ?? true {didSet{UserDefaults.standard.set(areaBossEnabled,forKey:"areaBossEnabled")}}
@@ -347,7 +361,7 @@ import CoreGraphics
             }
             saveRecoveryPolicy()
             if !wasLocked && recoveryLocked {log("60秒内第2次异地登录：暂停自动攻击与自动重连，1小时后重试登录",category:"账号保护",data:["时间窗口":"60秒","触发阈值":"2次","自动攻击":"暂停","自动重连":"暂停","恢复方式":"1小时后自动重试，或手动解除"])}
-            var fields:[String:Any]=["locked":recoveryLocked,"redPackets":redPacketEnabled,"fastRedPackets":true,"idleReward":idleRewardEnabled && (!popupOnlyWhileHunting || running),"blankClose":blankCloseEnabled && (!popupOnlyWhileHunting || running),"areaBossBox":areaBossBoxEnabled && running && !huntPaused,"huntArea":continuity.area ?? 0,"avoidNoKeyBoss":running && continuity.reason != .manual && continuity.reason != .away]
+            var fields:[String:Any]=["locked":recoveryLocked,"redPackets":redPacketEnabled,"fastRedPackets":true,"redPacketDelayMinMs":redPacketDelayRange.lowerBound,"redPacketDelayMaxMs":redPacketDelayRange.upperBound,"idleReward":idleRewardEnabled && (!popupOnlyWhileHunting || running),"blankClose":blankCloseEnabled && (!popupOnlyWhileHunting || running),"areaBossBox":areaBossBoxEnabled && running && !huntPaused,"huntArea":continuity.area ?? 0,"avoidNoKeyBoss":running && continuity.reason != .manual && continuity.reason != .away]
             if let session=status.popupSession {fields["popupAck"]=popupAcks[session] ?? 0}
             if !recoveryLocked,let dialog=status.dialog,dialog.canConfirm,((dialog.kind=="network" && autoReconnect) || (dialog.kind=="replaced" && replacedConfirmEnabled)){fields["confirmToken"]=dialog.token}
             // A locked idle assistant must remain read-only, including with older injected runtimes.

@@ -4,7 +4,20 @@ const events={},cache=new Map(),messages=new Map([[1000,new Map([[0,[]]])],[1004
 function Retry(){confirmations++;dialog=null;}
 const failure={},pipeline={defaultFailStep:failure,curSteps:new Set([failure])};
 const model={_chatDataMap:messages,SplitRedPacketMessage(m){const [id,msg,expiry,type]=m.split('|');return {id,message:msg,expiredTimeStamp:Number(expiry),hongbaoMainId:Number(type)}},GetRedPacketInfoById(id){return cache.get(id)},GetHongbaoMainCfg(type){return type===1?{hongbao_channel:[1000]}:type===5?{hongbao_channel:[1004]}:null},CheckRedPacketCanGrab(type){return type!==5},RequestRedPacketInfo(id){queries++},GrabRedPacket(id){grants++}};
-const context={Date:class extends Date {static now(){return now}},Math,console,WebSocket:class{constructor(){socket=this;this.readyState=1}send(s){this.last=JSON.parse(s)}},setTimeout(fn,ms){if(ms===1000)fn()},window:{},L:k=>({login_txt_13:'帐号校验失败，是否重新校验？',login_txt_14:'服务器连接失败，是否重新连接？',login_txt_21:'登录服连接失败，是否尝试重新连接'})[k]||k,Laya:{},LoginModel:{inst:{loginPipeline:pipeline}},LoginEvent:{OnLoginS2C:'login'},ChatDefine:{ChatEvent:{ReceiveOneMsg:'chat'}},EventMgr:{AddEvent(e,o,fn){events[e]=fn}},UIMgr:{inst:{GetView(id){return dialog?.id===id?dialog:null}}},SDKMgr:{inst:{CheckIsH5ByConfig(){return false}}},ChatModel:{inst:model},Time:{GetServerTime(){return now/1000}},PlayerModel:{inst:{role:{id:1}}},IsNullOrUndefined:x=>x==null,ConfigMgr:{inst:{GetKey(){return {huobi_id:3}}}},configTable:{hongbao_main:'hb'},EventFollowMgr:{inst:{ClearTargetSceneEventFollow(){clears++}}},Scene:{SceneType:{Wild:1}},SceneMgr:{inst:{GetCurSceneType(){return 1}}},CombatMgr:{inst:{GetBattleBySceneType(){return null}}}};
+const timers=[];
+let random=0;
+const testMath=Object.create(Math);
+testMath.random=()=>random;
+function advance(ms){
+  const target=now+ms;
+  while(timers.length && timers[0].due<=target){
+    const {due,fn}=timers.shift();
+    now=Math.max(now,due);
+    fn();
+  }
+  now=target;
+}
+const context={Date:class extends Date {static now(){return now}},Math:testMath,console,WebSocket:class{constructor(){socket=this;this.readyState=1}send(s){this.last=JSON.parse(s)}},setTimeout(fn,ms){if(!socket && ms===1000)fn();else {timers.push({due:now+ms,fn});timers.sort((a,b)=>a.due-b.due)}},window:{},L:k=>({login_txt_13:'帐号校验失败，是否重新校验？',login_txt_14:'服务器连接失败，是否重新连接？',login_txt_21:'登录服连接失败，是否尝试重新连接'})[k]||k,Laya:{},LoginModel:{inst:{loginPipeline:pipeline}},LoginEvent:{OnLoginS2C:'login'},ChatDefine:{ChatEvent:{ReceiveOneMsg:'chat'}},EventMgr:{AddEvent(e,o,fn){events[e]=fn}},UIMgr:{inst:{GetView(id){return dialog?.id===id?dialog:null}}},SDKMgr:{inst:{CheckIsH5ByConfig(){return false}}},ChatModel:{inst:model},Time:{GetServerTime(){return now/1000}},PlayerModel:{inst:{role:{id:1}}},IsNullOrUndefined:x=>x==null,ConfigMgr:{inst:{GetKey(){return {huobi_id:3}}}},configTable:{hongbao_main:'hb'},EventFollowMgr:{inst:{ClearTargetSceneEventFollow(){clears++}}},Scene:{SceneType:{Wild:1}},SceneMgr:{inst:{GetCurSceneType(){return 1}}},CombatMgr:{inst:{GetBattleBySceneType(){return null}}}};
 vm.createContext(context);vm.runInContext(fs.readFileSync('BossAssistant/Tests/Fixtures/RedPacketVo.js','utf8'),context);vm.runInContext(fs.readFileSync('BossAssistant/Resources/Runtime.js','utf8'),context);
 let id=0;function rpc(op,fields={}){socket.onmessage({data:JSON.stringify({id:++id,op,...fields})});assert(!socket.last.error,socket.last.error);return socket.last.result}
 function open(text,fn=Retry.bind(null)){dialog={id:1183,gameObject:{visible:true,destroyed:false},args:{content:text,confirmFun:fn,cancelFun:null},left1Btn:{visible:true},Onleft1BtnClick(){this.args.confirmFun()},OnrightBtnClick(){this.args.confirmFun()}}}
@@ -19,7 +32,7 @@ rpc('assistRun',{locked:true,confirmToken:status.dialog.token});assert.equal(con
 rpc('assistRun',{locked:false,confirmToken:status.dialog.token});assert.equal(confirmations,2);
 function msg(channel,id,type=1){return {channel_id:channel,session_id:channel===1004?7:0,type:8,message:`${id}|红包|${now/1000+3600}|${type}`}}
 const huge='90071992547409931234';events.chat({data:msg(1000,huge)});events.chat({data:msg(1000,huge)});events.chat({data:msg(1005,'private')});assert.equal(rpc('assistStatus').queued,1);
-rpc('assistRun',{redPackets:true});assert.equal(queries,1);assert.equal(grants,0);
+now+=200;rpc('assistRun',{redPackets:true});assert.equal(queries,1);assert.equal(grants,0);
 cache.set(huge,{id:huge,channel_id:1000,session_id:0,money_type:1,cur_num:2,agents:[]});now+=4000;rpc('assistRun',{redPackets:true});assert.equal(grants,1);now+=12000;rpc('assistRun',{redPackets:true});assert.equal(grants,1,'Uncertain grant is queried, never blindly retried');assert.equal(rpc('assistStatus').claimed,0);
 cache.get(huge).agents=[{agent_id:1,money:3}];now+=4000;status=rpc('assistRun',{redPackets:true});assert.equal(status.claimed,1,'Only server state confirms a successful claim');now+=4000;assert.equal(rpc('assistRun',{redPackets:true}).claimed,1);
 events.chat({data:msg(1004,'assist',5)});cache.set('assist',{id:'assist',channel_id:1004,session_id:7,money_type:5,cur_num:1,agents:[]});now+=4000;rpc('assistRun',{redPackets:true});assert.equal(grants,1,'Assist currency cap respected');
@@ -77,17 +90,46 @@ const internalStatus=rpc('assistRun',{blankClose:true});assert.equal(internalClo
 now+=4000;rpc('assistRun',{blankClose:true});assert.equal(internalClosed,1,'Closed view is not clicked again');
 internal.gameObject.visible=true;internal.commonBg1SubView.OncloseBtnClick=function(){throw Error('custom handler must not run')};events.open(1017);now+=4000;rpc('assistRun',{blankClose:true});assert.equal(internalClosed,1,'Custom internal handler rejected');
 console.log('PASS: internal background blank-close, no outer mask, unified toggle, normal handler identity, no sharing');
-// New chat packets bypass native polling and pre-query; server data still confirms outcome.
-views.clear();dialog=null;rpc('assistRun',{redPackets:true,fastRedPackets:true,locked:false});now+=1000;
-let beforeFast=grants,beforeQueries=queries;events.chat({data:msg(1000,'fast-live')});
-assert.equal(grants,beforeFast+1,'Live packet claims inside message callback');assert.equal(queries,beforeQueries,'No pre-query wait');
-events.chat({data:msg(1000,'fast-live')});assert.equal(grants,beforeFast+1,'Repeated broadcast cannot regrant');
-let fast=rpc('assistStatus').packets.find(p=>p.id==='fast-live');assert.equal(fast.requestDelayMs,0);assert.equal(fast.attempted,true);assert.notEqual(fast.serverStatus,1,'Request is not success');
-events.chat({data:msg(1000,'fast-burst')});assert.equal(grants,beforeFast+1,'Burst gets short spacing');now+=200;rpc('assistRun',{redPackets:true,fastRedPackets:true});assert.equal(grants,beforeFast+2);
-cache.set('fast-live',{id:'fast-live',channel_id:1000,session_id:0,money_type:1,cur_num:1,agents:[{agent_id:1,money:7}]});now+=500;let confirmed=rpc('assistRun',{redPackets:true,fastRedPackets:true}).packets.find(p=>p.id==='fast-live');assert.equal(confirmed.serverStatus,1);assert.equal(confirmed.myAmount,7);
-rpc('assistRun',{redPackets:false,fastRedPackets:true});beforeFast=grants;events.chat({data:msg(1000,'disabled-live')});assert.equal(grants,beforeFast,'Off switch disables immediate claims');
-rpc('assistRun',{redPackets:true,fastRedPackets:true,locked:true});events.chat({data:msg(1000,'locked-live')});assert.equal(grants,beforeFast,'Account lock disables immediate claims');
-console.log('PASS: immediate live packet claim, no pre-query, zero callback delay, 200ms burst spacing, server verification, dedupe/off/lock');
+// Each new packet gets its own delay. The native poll must respect the same deadline.
+views.clear();dialog=null;
+const fastSettings={redPackets:true,fastRedPackets:true};
+rpc('assistRun',fastSettings);now+=1000;
+let beforeFast=grants,beforeQueries=queries;
+random=0.999999;
+events.chat({data:msg(1000,'fast-late')});
+random=0;
+events.chat({data:msg(1000,'fast-early')});
+events.chat({data:msg(1000,'fast-early')});
+cache.set('fast-early',{id:'fast-early',channel_id:1000,session_id:0,money_type:1,cur_num:1,agents:[]});
+advance(199);rpc('assistRun',fastSettings);
+assert.equal(grants,beforeFast,'Polling must not claim before the random deadline');
+assert.equal(queries,beforeQueries,'Scheduled packets do not need a pre-query');
+advance(1);assert.equal(grants,beforeFast+1);
+let fast=rpc('assistStatus').packets.find(p=>p.id==='fast-early');
+assert.equal(fast.requestDelayMs,200);assert.equal(fast.attempted,true);assert.notEqual(fast.serverStatus,1);
+advance(2799);assert.equal(grants,beforeFast+1);
+advance(1);assert.equal(grants,beforeFast+2);
+assert.equal(rpc('assistStatus').packets.find(p=>p.id==='fast-late').requestDelayMs,3000);
+cache.get('fast-early').agents=[{agent_id:1,money:7}];
+let confirmed=rpc('assistRun',fastSettings).packets.find(p=>p.id==='fast-early');
+assert.equal(confirmed.serverStatus,1);assert.equal(confirmed.myAmount,7);
+
+rpc('assistRun',{...fastSettings,redPacketDelayMinMs:350,redPacketDelayMaxMs:350});
+events.chat({data:msg(1000,'fast-burst-a')});
+events.chat({data:msg(1000,'fast-burst-b')});
+advance(349);assert.equal(grants,beforeFast+2);
+advance(1);assert.equal(grants,beforeFast+3);
+advance(199);assert.equal(grants,beforeFast+3);
+advance(1);assert.equal(grants,beforeFast+4,'Burst keeps 200ms spacing');
+assert.equal(rpc('assistStatus').packets.find(p=>p.id==='fast-burst-a').requestDelayMs,350);
+beforeFast=grants;
+events.chat({data:msg(1000,'disabled-live')});
+rpc('assistRun',{...fastSettings,redPackets:false});
+advance(350);assert.equal(grants,beforeFast,'Turning off automation blocks waiting callbacks');
+rpc('assistRun',{...fastSettings,locked:true});
+events.chat({data:msg(1000,'locked-live')});
+advance(350);assert.equal(grants,beforeFast,'Account lock blocks waiting callbacks');
+console.log('PASS: independent packet delay, both default endpoints, custom range, spacing, verification, dedupe/off/lock');
 
 // Reproduce the original game's follow rejection while no hunt is running.
 let followToasts=0,autoChanges=0;

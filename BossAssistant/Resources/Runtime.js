@@ -277,7 +277,7 @@
       heroPos:hero ? {x:hero.x,y:hero.y,z:hero.z} : null, keyboard:keyboardStatus(), rows:rows};
   }
   // Passive event observation only: no frame, login-handler or notification hooks.
-  var assist={session:String(Date.now())+'-'+Math.random().toString(36).slice(2),seq:0,args:null,token:null,lastLogin:null,replacedEvents:[],listening:false,locked:false,packets:[],attempted:{},claimed:0,confirmations:0,lastScan:0,lastAction:0,lastClaim:0,redPacketsEnabled:false,fastEnabled:false,fastTimer:false};
+  var assist={session:String(Date.now())+'-'+Math.random().toString(36).slice(2),seq:0,args:null,token:null,lastLogin:null,replacedEvents:[],listening:false,locked:false,packets:[],attempted:{},claimed:0,confirmations:0,lastScan:0,lastAction:0,lastClaim:0,redPacketsEnabled:false,fastEnabled:false,fastTimer:false,packetDelayMin:200,packetDelayMax:3000};
   function assistListen(){
     if(assist.listening || typeof EventMgr==='undefined' || typeof ChatDefine==='undefined' || typeof LoginEvent==='undefined')return;
     EventMgr.AddEvent(LoginEvent.OnLoginS2C,assist,function(e){assist.lastLogin={code:e&&e.result,time:Date.now(),token:assist.session+':login:'+(++assist.seq)};if(e && e.result===200104){assist.replacedEvents.push({token:assist.lastLogin.token,time:assist.lastLogin.time});if(assist.replacedEvents.length>20)assist.replacedEvents.shift();}});
@@ -291,8 +291,9 @@
     var key=m.channel_id+':'+String(m.session_id)+':'+String(p.id);
     if(assist.packets.some(function(x){return x.key===key;}))return;
     if(assist.packets.length>=200)assist.packets.shift();
-    assist.packets.push({key:key,id:p.id,channel:m.channel_id,session:m.session_id,type:p.hongbaoMainId,seenAt:Date.now(),expires:p.expiredTimeStamp,state:'new',attempts:0,checked:0,sent:0,fast:live===true && assist.fastEnabled});
-    if(live===true)assistFastPump();
+    var now=Date.now(),delay=live===true ? assist.packetDelayMin+Math.floor(Math.random()*(assist.packetDelayMax-assist.packetDelayMin+1)) : 0;
+    assist.packets.push({claimAt:now+delay,key:key,id:p.id,channel:m.channel_id,session:m.session_id,type:p.hongbaoMainId,seenAt:now,expires:p.expiredTimeStamp,state:'new',attempts:0,checked:0,sent:0,fast:live===true && assist.fastEnabled});
+    if(live===true && assist.fastEnabled && !assist.locked)setTimeout(assistFastPump,delay);
   }
   function assistScan(){
     if(typeof ChatModel==='undefined' || Date.now()-assist.lastScan<5000)return;
@@ -325,9 +326,10 @@
   function assistFastPump(){
     if(!assist.redPacketsEnabled || !assist.fastEnabled || assist.locked || assistDialog())return;
     if(typeof PlayerModel==='undefined' || !PlayerModel.inst.role)return;
-    var pending=assist.packets.filter(function(p){return p.fast && p.attempts===0 && p.state==='new';});
+    var now=Date.now();
+    var pending=assist.packets.filter(function(p){return p.claimAt<=now && p.fast && p.attempts===0 && p.state==='new';});
     if(!pending.length)return;
-    var wait=Math.max(0,200-(Date.now()-assist.lastClaim));
+    var wait=Math.max(0,200-(now-assist.lastClaim));
     if(wait>0){
       if(!assist.fastTimer){assist.fastTimer=true;setTimeout(function(){assist.fastTimer=false;assistFastPump();},wait);}
       return;
@@ -345,8 +347,8 @@
       }
       if(assist.attempted[p.key])continue;
       // The received chat message already supplies the original claim context.
-      // Use the normal claim request immediately, then verify the server response.
-      var now=Date.now();assist.attempted[p.key]=p.expires;p.attempts=1;p.sent=now;p.state='pending';assist.lastClaim=now;
+      // Send the normal claim request, then verify the server response.
+      var sent=Date.now();assist.attempted[p.key]=p.expires;p.attempts=1;p.sent=sent;p.state='pending';assist.lastClaim=sent;
       ChatModel.inst.GrabRedPacket(p.id,p.channel,p.session,p.type);
       assistFastPump();return;
     }
@@ -483,6 +485,7 @@
     for(var i=0;i<assist.packets.length;i++){
       var p=assist.packets[i];if(['new','pending'].indexOf(p.state)<0)continue;
       if(p.expires<=Time.GetServerTime()){p.state='expired';continue;}
+      if(p.claimAt>now || (p.fast && assist.fastEnabled && p.state==='new'))continue;
       var info=ChatModel.inst.GetRedPacketInfoById(p.id);
       if(info){
         var vo=new RedPacketVo(info),state=vo.GetStatus();
@@ -601,6 +604,10 @@
   function assistRun(m){
     popupBatch(m.popupAck);
     assist.redPacketsEnabled=m.redPackets===true;assist.fastEnabled=assist.redPacketsEnabled && m.fastRedPackets===true;
+    var min=m.redPacketDelayMinMs,max=m.redPacketDelayMaxMs;
+    if(Number.isInteger(min) && Number.isInteger(max) && min>=0 && min<=max && max<=2147483647){
+      assist.packetDelayMin=min;assist.packetDelayMax=max;
+    }
     assist.locked=m.locked===true;
     if(assist.locked){
       // Protection owns only assistant navigation/auto mode, never the team's combat state.
