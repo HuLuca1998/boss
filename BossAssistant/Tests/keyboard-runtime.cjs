@@ -49,6 +49,42 @@ open.set(1005,{viewVo:{id:1005,name:'NotifyMsgView'},gameObject:{visible:true},L
 sendKeys([27]);assert.equal(returned,4,'passive game message layer must not block backpack return');sendKeys([]);
 console.log('PASS: passive message layer ignored without ignoring unknown modal');
 
+// Standalone back-button pages use a registered native Close handler, without tab chrome.
+{
+  let closed=0;
+  class BaseView { Close(){closed++;} }
+  class WildInstanceView extends BaseView {
+    AutoGUI(){this.AddClickEvent(this.closeBtn,this.OncloseBtnClick);}
+    OncloseBtnClick(){this.Close();}
+  }
+  class OtherBackPage extends WildInstanceView {}
+  class UnrelatedPage extends WildInstanceView {
+    OncloseBtnClick(){throw Error('custom action must not run');}
+  }
+  context.BaseView=BaseView;
+  const make=(Type,id)=>Object.assign(new Type(),{
+    viewVo:{id},gameObject:{visible:true},closeBtn:{visible:true},Layer:()=> 'MiddleLayer'
+  });
+  const press=()=>{sendKeys([27]);const result=socket.last.result.escape;sendKeys([]);return result;};
+  open.clear();
+  const page=make(WildInstanceView,1521);
+  open.set(1521,page);
+  assert.equal(press().closed,true);assert.equal(closed,1,'Direct native instance return works');
+  page.closeBtn.visible=false;
+  assert.equal(press().closed,false);assert.equal(closed,1);
+  page.closeBtn.visible=true;page.closeBtn.disabled=true;
+  assert.equal(press().closed,false);assert.equal(closed,1);
+  open.clear();open.set(1522,make(OtherBackPage,1522));
+  assert.equal(press().closed,true);assert.equal(closed,2,'Other pages sharing this return pattern work');
+  const guarded=open.get(1522);
+  guarded.OncloseBtnClick=()=>{throw Error('instance override must not run');};
+  assert.equal(press().closed,false);assert.equal(closed,2);
+  open.clear();open.set(1523,make(UnrelatedPage,1523));
+  assert.equal(press().closed,false);assert.equal(closed,2);
+  open.clear();delete context.BaseView;
+}
+console.log('PASS: shared standalone native back buttons, invisible/disabled and custom handlers rejected');
+
 // Dungeon exit uses the original visible control and separately confirms its exact dialog.
 {
   let scene=2, render=2, opened=0, confirmed=0;

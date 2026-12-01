@@ -60,6 +60,16 @@
     top.OnrightBtnClick();
     return {requested:true,action:'confirmDungeonExit'};
   }
+  function keyboardDirectBack(view){
+    if(typeof BaseView==='undefined' || !(view instanceof BaseView) ||
+      !keyboardVisible(view.closeBtn) || view.closeBtn.disabled)return false;
+    var proto=Object.getPrototypeOf(view),handler=proto.OncloseBtnClick,setup=proto.AutoGUI;
+    // Standalone native return buttons share a direct Close handler, without a tab subview.
+    if(typeof handler!=='function' || view.OncloseBtnClick!==handler ||
+      typeof setup!=='function' || view.AutoGUI!==setup || view.Close!==BaseView.prototype.Close)return false;
+    return /^OncloseBtnClick\s*\(\s*\)\s*\{\s*this\.Close\(\s*\)\s*;?\s*\}$/.test(Function.prototype.toString.call(handler)) &&
+      /\bthis\.AddClickEvent\(\s*this\.closeBtn\s*,\s*this\.OncloseBtnClick\s*\)/.test(Function.prototype.toString.call(setup));
+  }
   function escapeBack(){
     if(typingText())return {closed:false,reason:'typing'};
     var mgr=UIMgr.inst,stack=keyboardTopView(),top=stack.view;
@@ -85,6 +95,7 @@
       if(known && s.baseView===top && !s._closeCb && returnFrames.indexOf(s)<0)returnFrames.push(s);
     });
     if(returnFrames.length===1){sub=returnFrames[0];action=function(){sub.OncloseBtnClick();};}
+    if(!action && keyboardDirectBack(top))action=function(){top.OncloseBtnClick();};
     if(!action && typeof LotteryShopView!=='undefined' && top instanceof LotteryShopView && top.OncloseBtnClick===LotteryShopView.prototype.OncloseBtnClick)action=function(){top.OncloseBtnClick();};
     if(!action){sub=commonBackgroundClose(top);if(sub)action=function(){sub.OncloseBtnClick();};}
     if(!action && cfg.mask===2 && typeof BaseView!=='undefined' && top.OnMaskBgClick===BaseView.prototype.OnMaskBgClick)action=function(){top.OnMaskBgClick();};
