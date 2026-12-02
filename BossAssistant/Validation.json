@@ -461,8 +461,8 @@
     "originalSHA256": "5680fa0a1dc52c02ddf926a8d2350ae6f5a7cd406084fe2ee379da821516f01c",
     "compatibility": "Compared Runtime referenced classes/objects and module binding inventory against Main-66751: no differences found. ConfigMgr2 alias retained. Runtime preserves existing unpublished1.6.6 standalone Escape back-button fix.",
     "version_scope": "Latest stable1.6.5; local committed candidate1.6.6 was not published. This release incorporates its existing changes as1.6.7/build54; candidate1.6.6 is not separately published.",
-    "tests": "Pending eight-profile cache/live-resolution, native skill regression and full signed release checks.",
-    "deployment": "Pending stable publication and official asset verification.",
+    "tests": "Local Runtime, exploration-plan and MCP suites plus eight-profile cache/live read-only resolution passed. GitHub Checks46871147700 and Signed Release46871146946 passed full suites, fixed signature build and installer verification/rejection/replacement/rollback.",
+    "deployment": "Stable https://github.com/HuLuca1998/boss/releases/tag/v1.6.7; public ZIP SHA256e14a4eb29451c0ad8be6cbd4a578dd076a29dcf82145bd325e1cd1190f31d5ed. Downloaded official ZIP+checksum: SHA256, archive policy, fixed signer/version verifier and deep strict codesign passed against isolated extracted App. Bundle1.6.7/build54 and Runtime/original cache match source.",
     "limits": "User explicitly requests publication only. No local installation, injection, game restart or live keyboard test."
   }
 }
