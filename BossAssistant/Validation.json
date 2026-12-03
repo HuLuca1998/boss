@@ -464,5 +464,15 @@
     "tests": "Local Runtime, exploration-plan and MCP suites plus eight-profile cache/live read-only resolution passed. GitHub Checks46871147700 and Signed Release46871146946 passed full suites, fixed signature build and installer verification/rejection/replacement/rollback.",
     "deployment": "Stable https://github.com/HuLuca1998/boss/releases/tag/v1.6.7; public ZIP SHA256e14a4eb29451c0ad8be6cbd4a578dd076a29dcf82145bd325e1cd1190f31d5ed. Downloaded official ZIP+checksum: SHA256, archive policy, fixed signer/version verifier and deep strict codesign passed against isolated extracted App. Bundle1.6.7/build54 and Runtime/original cache match source.",
     "limits": "User explicitly requests publication only. No local installation, injection, game restart or live keyboard test."
+  },
+  "magic_stone_inventory_1_6_8": {
+    "date": "2026-12-03",
+    "version": "1.6.8",
+    "build": 55,
+    "script": "Main-6f10e.js",
+    "releaseCommit": "ad170e39b2c79c2cdf6990599e8f0066e9a22ff4",
+    "tests": "Offline tests covered grid zero, identical item IDs, observed versus confirmed counts, equipped and saved-plan references, 500 bag cells, and all 52 catalog potentials using shipped game helpers. GitHub Checks 47138506951 and Signed Release 47138552939 succeeded at the tagged commit.",
+    "deployment": "Stable https://github.com/HuLuca1998/boss/releases/tag/v1.6.8; public ZIP SHA256 449c86b973065567ba0d93a32b678e1f448f45e1e8a5e4a65fa1246a928e6c8e. Downloaded ZIP and checksum passed archive policy, fixed-signer/version verification, strict deep codesign and Runtime comparison with the tagged source. Extracted MCP service advertised 1.6.8 and the read-only magic-stone tool.",
+    "limits": "Publication only by request. Local app remained 1.6.7; no local installation, injection, game restart, or live inventory read."
   }
 }
