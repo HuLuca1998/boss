@@ -998,7 +998,120 @@
     throw Error('unsupported_operation');
   }
 
+  // Only the real bag and saved server state, independent of selection and preview windows.
+  var magicStoneSync=new WeakMap();
+  function observeMagicStoneBag(){
+    if(typeof BagVo==='undefined')return;
+    var proto=BagVo.prototype,descriptor=Object.getOwnPropertyDescriptor(proto,'RefreshAll');
+    if(!descriptor||typeof descriptor.value!=='function')return;
+    var original=descriptor.value;
+    descriptor.value=function(cells){
+      var observe=this && this.bagType==='magic_stone' && Array.isArray(cells),before=observe ? this.cellMap : null;
+      var result=original.apply(this,arguments);
+      if(observe && this.cellMap instanceof Map && this.cellMap!==before)magicStoneSync.set(this,this.cellMap);
+      return result;
+    };
+    Object.defineProperty(proto,'RefreshAll',descriptor);
+  }
+  function magicStoneCfg(table,id){
+    return configTable[table] ? gameConfig().inst.GetKey(configTable[table],id,false) : null;
+  }
+  function magicStoneAffix(cfg,id){
+    if(!cfg)return {id:id,known:false};
+    var range=typeof getPotentialBouneMinMax==='function' ? getPotentialBouneMinMax(cfg) : null;
+    return {id:cfg.id,known:true,type:cfg.type,name:L(cfg.name||''),bonusType:cfg.bonus_type,
+      description:cfg.desc ? L(cfg.desc) : null,range:range,
+      displayRange:typeof formatPotentialBouneRangeText==='function' ? formatPotentialBouneRangeText(cfg,1) : null,
+      bonusValues:cfg.boune_value||null,
+      activationCondition:cfg.activation_condition||null};
+  }
+  function magicStoneItem(item,vo){
+    if(!item || !Number.isInteger(item.item_id) || item.item_id<=0)throw Error('invalid_magic_stone_item');
+    var id=item.item_id,stone=magicStoneCfg('specialization_magicstone',id),cfg=magicStoneCfg('item_common',id);
+    var potentials=item.magic_stone_potential;
+    if(potentials!=null && !Array.isArray(potentials))throw Error('invalid_magic_stone_potentials');
+    return {itemId:id,count:Number.isInteger(item.item_count) ? item.item_count : null,
+      name:cfg && typeof ItemHelper!=='undefined' ? ItemHelper.GetItemName(id) : null,
+      quality:cfg ? cfg.quality : null,shape:stone ? stone.shape : null,baseAttributes:stone ? stone.attr_bonus||{} : null,
+      binds:item.item_bind==null ? null : item.item_bind,
+      locked:vo && typeof vo.CheckIsLock==='function' ? vo.CheckIsLock() : item.lock_tag==null ? null : item.lock_tag===types.misc.yes,
+      planReferences:item.magic_stone_plan||null,refinePlan:item.magic_stone_refine_plan==null ? null : item.magic_stone_refine_plan,
+      potentialListPresent:potentials!=null,potentials:(potentials||[]).map(function(pot){
+        if(!pot || !Number.isInteger(pot.id))throw Error('invalid_magic_stone_potential');
+        var affix=magicStoneCfg('magic_stone_potential_affix_pool',pot.id);
+        var resolved=affix && Number.isFinite(pot.value) && typeof formatPotentialValueDisplay==='function';
+        return {id:pot.id,rawValue:Number.isFinite(pot.value) ? pot.value : null,known:!!affix,name:affix ? L(affix.name||'') : null,
+          display:resolved ? formatPotentialValueDisplay(affix,pot,1) : null};
+      })};
+  }
+  function magicStoneInventory(){
+    if(typeof BagModel==='undefined' || typeof configTable==='undefined')throw Error('magic_stone_inventory_unavailable');
+    if(assist.locked||targeting.locked)throw Error('account_locked');
+    var model=BagModel.inst;
+    if(!model || typeof model.GetBagVoByBagType!=='function' || typeof model.GetBagItemInfoList!=='function')throw Error('magic_stone_inventory_unavailable');
+    var bag=model.GetBagVoByBagType('magic_stone');
+    if(!bag || !(bag.cellMap instanceof Map))throw Error('magic_stone_bag_not_loaded');
+    var synced=magicStoneSync.get(bag)===bag.cellMap,seen=new Set(),count=0;
+    var rows=model.GetBagItemInfoList('magic_stone',true).map(function(entry){
+      var vo=entry.itemVo,cell=entry.cellIndex;
+      if(!Number.isInteger(cell)||cell<0||seen.has(cell)||!vo||vo.GetItemType()!=='moshi')throw Error('invalid_magic_stone_cell');
+      seen.add(cell);
+      var item=magicStoneItem(vo.item,vo);
+      if(item.count===null||item.count<=0||item.count!==vo.itemCount||item.itemId!==vo.itemId)throw Error('invalid_magic_stone_count');
+      count+=item.count;
+      return {cellIndex:cell,item:item};
+    }).sort(function(a,b){return a.cellIndex-b.cellIndex;});
+    var spec=typeof VocationSpecializationModel==='undefined' ? null : VocationSpecializationModel.inst;
+    var equipped=null,plans=null;
+    if(spec && typeof spec.IsRealRoleMagicStoneLoaded==='function' && spec.IsRealRoleMagicStoneLoaded()){
+      var role=spec.GetRoleSystemInfo();
+      equipped={activeSchemeId:role.curSchemeId,occupation:role.curSchemeOcc,schemes:role.schemeList.map(function(scheme){
+        var info=scheme.magicStoneInfo;
+        return {schemeId:scheme.schemeId,suitId:info.suitId||0,slots:info.stoneSlotList.map(function(slot){
+          return {slotId:slot.slotId,cellIndex:Number.isInteger(slot.cellIndex) && slot.cellIndex>=0 ? slot.cellIndex : null,
+            item:slot.stoneItem || slot.stoneId>0 ? magicStoneItem(slot.stoneItem) : null};
+        })};
+      })};
+    }
+    if(spec && typeof spec.IsMagicStonePlanOwnerCurrent==='function' && spec.IsMagicStonePlanOwnerCurrent()){
+      plans={activePlan:spec.GetUsedMagicStonePlanNo(),entries:spec.GetMagicStonePlans().map(function(plan){
+        return {number:plan.no,name:plan.name||'',suitId:plan.suit_id||0,slots:(plan.stones||[]).map(function(slot){
+          return {slotId:slot.key,item:slot.value && slot.value.item_id>0 ? magicStoneItem(slot.value) : null};
+        })};
+      })};
+    }
+    return {version:1,at:Date.now(),scriptIdentity:'__CODEX_SCRIPT_ID__',bag:{sync:synced ? 'synced' : 'unknown',
+      observedCount:count,totalCount:synced ? count : null,cells:rows},equipped:equipped,plans:plans};
+  }
+  function magicStoneCatalog(){
+    if(typeof configTable==='undefined')throw Error('magic_stone_catalog_unavailable');
+    function table(key){
+      if(!configTable[key])throw Error('magic_stone_table_unavailable: '+key);
+      return gameConfig().inst.GetCfg(configTable[key]).GetCfgList();
+    }
+    return {version:1,scriptIdentity:'__CODEX_SCRIPT_ID__',affixes:table('magic_stone_potential_affix_pool').map(function(cfg){return magicStoneAffix(cfg,cfg.id);}),
+      stones:table('specialization_magicstone').map(function(cfg){
+        var item=magicStoneCfg('item_common',cfg.id);
+        return {id:cfg.id,name:item && typeof ItemHelper!=='undefined' ? ItemHelper.GetItemName(cfg.id) : null,
+          quality:item ? item.quality : null,nameType:cfg.name_type||null,shape:cfg.shape,schemes:cfg.specialization_id,
+          baseAttributes:cfg.attr_bonus||{},refinePlans:cfg.regular_refine_plan||null,oldStoneRefinePlans:cfg.old_magic_stone_process_plan||null};
+      }),
+      shapes:table('specialization_magicstone_type').map(function(cfg){return {id:cfg.id,name:L(cfg.quelity_des||'')};}),
+      specializations:table('specialization_skill').map(function(cfg){return {id:cfg.id,name:L(cfg.name||''),occupation:cfg.occupation};}),
+      combinations:table('specialization_magicstone_combine').map(function(cfg){return {id:cfg.id,shapeCounts:cfg.shape,skillIds:cfg.skill_id};}),
+      refinePlans:table('magic_stone_refine').map(function(cfg){
+        return {id:cfg.id,ownClassWeights:cfg.own_class_random_affix_weight,crossClassWeights:cfg.cross_class_random_affix_weight,
+          normalValueRange:cfg.normal_value_random_range_plan,enhancedValueRange:cfg.enhanced_value_random_range_plan};
+      }),
+      valueRanges:table('refine_potential_value_range').map(function(cfg){return {id:cfg.id,plan:cfg.plan,range:cfg.value_range,weight:cfg.weight};}),
+      resonanceQualityWeights:table('magic_stone_resonance_weight').map(function(cfg){return {id:cfg.id,quality:cfg.magic_stone_quality,weight:cfg.weight};})};
+  }
+  function readMagicStones(m){
+    if(m.section!=null && m.section!=='inventory' && m.section!=='catalog')throw Error('invalid_magic_stone_section');
+    return m.section==='catalog' ? magicStoneCatalog() : magicStoneInventory();
+  }
   function dispatch(m) {
+    if(m.op==='readMagicStones')return readMagicStones(m);
     if(['exploreMap','exploreUI','exploreState','exploreRender','exploreClick','exploreFollow','exploreMove','exploreStop','exploreEvent','exploreTeleports','exploreTeleport','exploreInteract'].indexOf(m.op)>=0)return exploreDispatch(m);
     if(['targetMode','targetTick','targetSelect'].indexOf(m.op)>=0)return targetDispatch(m);
     if(m.op==='assistStatus')return assistStatus();
@@ -1100,6 +1213,8 @@
       socket.onerror=function(){};
     } catch(e) { setTimeout(connect,3000); }
   }
+  // Some older game scripts lack this model. They keep their existing bridge behavior.
+  try{observeMagicStoneBag();}catch(e){}
   setTimeout(connect,1000);
   return true;
 })()

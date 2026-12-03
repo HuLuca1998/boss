@@ -27,6 +27,7 @@ node mcp/call.mjs game_render '{}' /tmp/game-ui.jpg
 | --- | --- |
 | game_map | 区域解锁、子地图、事件ID与坐标、完成状态、前置条件、已观测迷雾 |
 | game_state | 场景、生命、死亡/自动战斗、附近敌人实体ID/位置/血量和原生寻路状态，只读 |
+| game_magic_stones | 读取当前角色魔石背包、潜能、实装和保存方案，或单独读取游戏配置，只读 |
 | game_ui | 过滤3D后的可见2D界面树、窗口列表、文字、父子关系、按钮编号与快照版本，可传viewId聚焦窗口 |
 | game_render | 原生 JPEG 作为 MCP image 内容返回；目前3D黑色，仅UI，需窗口截图补足 |
 | game_move | 原生位置寻路，结果需再次观察 |
@@ -54,6 +55,19 @@ node scripts/test-exploration-live.mjs --move
 模拟测试覆盖真实 SDK 协议握手、工具schema、参数拒绝、错误、图像内容、流式进度和资源读取。live-test 连接已安装正式包和实际游戏；移动实测只允许已经验证的入口附近短距离往返，避免误用到其他位置。新地图采集、宝箱、传送石和Boss成功完成必须等开放后按实际状态验证。
 
 参考：[官方SDK传输说明](https://ts.sdk.modelcontextprotocol.io/server)、[MCP进度通知](https://modelcontextprotocol.io/specification/2025-11-25/basic/utilities/progress)、[Codex MCP配置](https://developers.openai.com/codex/mcp)。
+
+## 魔石背包和潜能
+
+以下命令需要安装支持该接口的助手版本并加载相应的运行脚本。调用只读取客户端已加载的数据，不会打开背包、查询游戏服务器或更改镶嵌。
+
+```sh
+node mcp/call.mjs game_magic_stones '{"section":"inventory"}'
+node mcp/call.mjs game_magic_stones '{"section":"catalog"}'
+```
+
+`inventory` 是默认项。`bag.cells` 按真实格位列出数量、品质、形状、基础属性、绑定和锁定状态、保存方案引用，以及每条潜能的 ID、原始掷值和游戏显示值。`bag.totalCount` 只在脚本观察到自然的背包全量同步后给出，未确认时为 `null`；`observedCount` 是当前已观察的数量。`equipped` 与 `plans` 是单列的槽位和方案，未加载时为 `null`；同一颗魔石可能同时出现在这几处，不应把它们相加。
+
+`catalog` 返回完整的客户端潜能表、底材、形状、专精与组合、常规和旧魔石抽取方案、数值档位、共鸣品质权重。潜能按 ID 匹配，同名词条可能有不同上限。配置中的抽取权重是相对权重。已装备技能的触发以及角色实战最终数值不由这份静态表决定。
 
 ## 1.6.0 新增工具
 
