@@ -474,5 +474,16 @@
     "tests": "Offline tests covered grid zero, identical item IDs, observed versus confirmed counts, equipped and saved-plan references, 500 bag cells, and all 52 catalog potentials using shipped game helpers. GitHub Checks 47138506951 and Signed Release 47138552939 succeeded at the tagged commit.",
     "deployment": "Stable https://github.com/HuLuca1998/boss/releases/tag/v1.6.8; public ZIP SHA256 449c86b973065567ba0d93a32b678e1f448f45e1e8a5e4a65fa1246a928e6c8e. Downloaded ZIP and checksum passed archive policy, fixed-signer/version verification, strict deep codesign and Runtime comparison with the tagged source. Extracted MCP service advertised 1.6.8 and the read-only magic-stone tool.",
     "limits": "Publication only by request. Local app remained 1.6.7; no local installation, injection, game restart, or live inventory read."
+  },
+  "magic_stone_actions_1_6_9": {
+    "date": "2026-12-04",
+    "version": "1.6.9",
+    "build": 56,
+    "script": "Main-6f10e.js",
+    "releaseCommit": "a6e93429e6a156ad18347be51a47dc0c47c2bf81",
+    "tests": "Checks 47321187215 and Signed Release 47321206268 succeeded. Offline tests covered exact native picks, stale and cross-role protection, no automatic repeat, verified slots, and correlated attributes. The current shipped game methods were additionally exercised offline for cell zero and the attribute response tag.",
+    "deployment": "Stable https://github.com/HuLuca1998/boss/releases/tag/v1.6.9; public ZIP SHA256 8eafc57b3cf4271b60a1cac9e95d63b21b400adad413235baba1a6e594e7015f. Official ZIP, fixed signer, archive policy and Runtime matched. Installed from the in-app one-click update; installed version, build, strict signature and Runtime were verified. Authorized reinjection restarted the game and Main-6f10e reconnected.",
+    "live": "The installed MCP read the synced inventory and returned a loadout revision. A fresh server response returned all six magic-stone effects. Equipped slot signatures and the bag count before and after matched.",
+    "limits": "Live verification was read-only by request. The change endpoint was exercised offline and was not called against the user's game."
   }
 }
