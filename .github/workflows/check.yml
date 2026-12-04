@@ -20,6 +20,7 @@ jobs:
           node BossAssistant/Tests/targeting-runtime.cjs
           node BossAssistant/Tests/exploration-runtime.cjs
           node BossAssistant/Tests/magic-stone-runtime.cjs
+          node BossAssistant/Tests/magic-stone-actions.cjs
           node BossAssistant/Tests/exploration-plan.mjs
           swiftc BossAssistant/Sources/Bridge.swift BossAssistant/Tests/ExternalAPITests.swift -o /tmp/external-api-tests -framework Network
           node BossAssistant/Tests/external-api.cjs /tmp/external-api-tests

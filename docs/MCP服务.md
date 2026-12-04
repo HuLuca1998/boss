@@ -28,6 +28,8 @@ node mcp/call.mjs game_render '{}' /tmp/game-ui.jpg
 | game_map | 区域解锁、子地图、事件ID与坐标、完成状态、前置条件、已观测迷雾 |
 | game_state | 场景、生命、死亡/自动战斗、附近敌人实体ID/位置/血量和原生寻路状态，只读 |
 | game_magic_stones | 读取当前角色魔石背包、潜能、实装和保存方案，或单独读取游戏配置，只读 |
+| game_magic_stone_effects | 查询当前实装对应的服务器「镶嵌效果」，返回真实属性和游戏显示值，只读 |
+| game_set_magic_stones | 按确切背包格或当前槽位更换正在使用的魔石方案，等待服务器确认实装 |
 | game_ui | 过滤3D后的可见2D界面树、窗口列表、文字、父子关系、按钮编号与快照版本，可传viewId聚焦窗口 |
 | game_render | 原生 JPEG 作为 MCP image 内容返回；目前3D黑色，仅UI，需窗口截图补足 |
 | game_move | 原生位置寻路，结果需再次观察 |
@@ -68,6 +70,17 @@ node mcp/call.mjs game_magic_stones '{"section":"catalog"}'
 `inventory` 是默认项。`bag.cells` 按真实格位列出数量、品质、形状、基础属性、绑定和锁定状态、保存方案引用，以及每条潜能的 ID、原始掷值和游戏显示值。`bag.totalCount` 只在脚本观察到自然的背包全量同步后给出，未确认时为 `null`；`observedCount` 是当前已观察的数量。`equipped` 与 `plans` 是单列的槽位和方案，未加载时为 `null`；同一颗魔石可能同时出现在这几处，不应把它们相加。
 
 `catalog` 返回完整的客户端潜能表、底材、形状、专精与组合、常规和旧魔石抽取方案、数值档位、共鸣品质权重。潜能按 ID 匹配，同名词条可能有不同上限。配置中的抽取权重是相对权重。已装备技能的触发以及角色实战最终数值不由这份静态表决定。
+
+1.6.9 起，先读取 `inventory` 获取同一会话中有效的 `revision`。只有背包同步、实际槽位与当前上阵方案一致时才返回它。准备完成后，用 `game_set_magic_stones` 提交明确要求变化的槽位。下例是从背包第 0 格更换第 2 个镶嵌槽，数字是客户端从 0 开始的索引。
+
+```sh
+node mcp/call.mjs game_set_magic_stones '{"revision":"填写刚读取的revision","changes":[{"slotId":1,"from":"bag","index":0}]}'
+node mcp/call.mjs game_magic_stone_effects '{}'
+```
+
+未指定的槽位保留；重排已有魔石用 `from: "equipped"` 和实际源槽位索引，互换时显式指定两边。接口只保存正在使用的真实方案。当前已完成同一搭配时返回 `changed: false`。只在核对服务器实装后返回 `confirmed: true`；如果保存超时，重新读取实际槽位再决定下一步。账号保护、临时镶嵌预览、预设编辑、队伍跟随、副本或正在攻略时不提交。
+
+效果接口等待带本次查询标记的游戏服务器回复，返回当前组合、原始属性值和对应游戏显示文本。返回 `complete: false` 时，未返回的属性标记为 `null`。没有实测读数时不能用配置估算填补。
 
 ## 1.6.0 新增工具
 

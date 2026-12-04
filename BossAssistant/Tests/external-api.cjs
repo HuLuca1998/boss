@@ -15,8 +15,9 @@ p.stdout.on('data',async b=>{
   controller.send(JSON.stringify({id:42,op:'exploreMap'}));let reply=await next(controller);assert.equal(reply.id,42);assert.equal(reply.result.echo,'exploreMap');
   controller.send(JSON.stringify({id:46,op:'exploreState'}));reply=await next(controller);assert.equal(reply.result.echo,'exploreState');
   controller.send(JSON.stringify({id:48,op:'readMagicStones',section:'catalog'}));reply=await next(controller);assert.equal(reply.result.echo,'readMagicStones');
+  for(const op of ['readMagicStoneEffects','setMagicStoneLoadout']){controller.send(JSON.stringify({id:49,op}));reply=await next(controller);assert.equal(reply.result.echo,op);}
   for(const op of ['exploreEvent','exploreTeleports','exploreTeleport','exploreInteract']){controller.send(JSON.stringify({id:47,op,eventId:100}));reply=await next(controller);assert.equal(reply.result.echo,op);}
-  controller.send(JSON.stringify({id:43,op:'eval',code:'no'}));reply=await next(controller);assert.equal(reply.error,'unsupported_operation');assert.equal(gameRequests,7);
+  controller.send(JSON.stringify({id:43,op:'eval',code:'no'}));reply=await next(controller);assert.equal(reply.error,'unsupported_operation');assert.equal(gameRequests,9);
   const other=await connect(m[1],'yzlm-controller-v1');hello=await next(other);assert.equal(hello.connected,true);other.close();
   controller.send(JSON.stringify({id:44,op:'location'}));reply=await next(controller);assert.equal(reply.result.areaId,7);
   const bad=await connect(m[1],'yzlm-controller-v1','wrong');await new Promise(resolve=>bad.addEventListener('close',resolve,{once:true}));

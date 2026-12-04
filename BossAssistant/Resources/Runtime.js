@@ -1000,6 +1000,8 @@
 
   // Only the real bag and saved server state, independent of selection and preview windows.
   var magicStoneSync=new WeakMap();
+  var magicSelection=null,magicSequence=0,magicSavePending=false,magicEffectPending=false;
+  var magicWaiters=new Set();
   function observeMagicStoneBag(){
     if(typeof BagVo==='undefined')return;
     var proto=BagVo.prototype,descriptor=Object.getOwnPropertyDescriptor(proto,'RefreshAll');
@@ -1080,7 +1082,11 @@
         })};
       })};
     }
-    return {version:1,at:Date.now(),scriptIdentity:'__CODEX_SCRIPT_ID__',bag:{sync:synced ? 'synced' : 'unknown',
+    var revision=null;magicSelection=null;
+    if(synced&&equipped&&plans&&plans.activePlan>0){
+      try{revision=rememberMagicSelection(magicStoneContext(true),bag);}catch(e){}
+    }
+    return {version:1,at:Date.now(),scriptIdentity:'__CODEX_SCRIPT_ID__',revision:revision,bag:{sync:synced ? 'synced' : 'unknown',
       observedCount:count,totalCount:synced ? count : null,cells:rows},equipped:equipped,plans:plans};
   }
   function magicStoneCatalog(){
@@ -1110,8 +1116,156 @@
     if(m.section!=null && m.section!=='inventory' && m.section!=='catalog')throw Error('invalid_magic_stone_section');
     return m.section==='catalog' ? magicStoneCatalog() : magicStoneInventory();
   }
+  function magicStoneSignature(item){
+    if(!item)return null;
+    return JSON.stringify([item.item_id,(item.magic_stone_potential||[]).map(function(p){return [p.id,p.value];})]);
+  }
+  function magicStoneSlots(slots){
+    if(!Array.isArray(slots)||slots.length!==5)throw Error('magic_stone_slots_not_loaded');
+    var sorted=slots.slice().sort(function(a,b){return a.slotId-b.slotId;});
+    if(sorted.some(function(s,i){return s.slotId!==i || (s.stoneId>0 && (!s.stoneItem||s.stoneItem.item_id!==s.stoneId));}))throw Error('magic_stone_slots_not_loaded');
+    return sorted;
+  }
+  function magicStoneContext(needsPlan){
+    if(assist.locked||targeting.locked)throw Error('account_locked');
+    if(typeof VocationSpecializationModel==='undefined'||typeof PlayerModel==='undefined')throw Error('magic_stone_unavailable');
+    var spec=VocationSpecializationModel.inst,player=PlayerModel.inst;
+    if(!player||!player.role||!player.role.id||!spec||typeof spec.IsRealRoleMagicStoneLoaded!=='function'||!spec.IsRealRoleMagicStoneLoaded())throw Error('magic_stone_role_not_loaded');
+    if(typeof spec.IsPreset!=='function'||spec.IsPreset(true))throw Error('magic_stone_preset_open');
+    var role=spec.GetRoleSystemInfo(),active=role&&role.schemeList.find(function(s){return s.schemeId===role.curSchemeId;});
+    if(!active||!active.magicStoneInfo)throw Error('magic_stone_role_not_loaded');
+    var slots=magicStoneSlots(active.magicStoneInfo.stoneSlotList),plan=0;
+    if(needsPlan){
+      if(typeof spec.SaveUsedMagicStonePlan!=='function'||typeof spec.IsMagicStonePlanOwnerCurrent!=='function'||!spec.IsMagicStonePlanOwnerCurrent())throw Error('magic_stone_active_plan_not_loaded');
+      plan=spec.GetUsedMagicStonePlanNo();
+      if(!spec.IsValidMagicStonePlanNo(plan))throw Error('magic_stone_active_plan_not_loaded');
+      if(magicStoneSlots(spec.GetCurrentRoleMagicStoneSlots()).some(function(s,i){return magicStoneSignature(s.stoneItem)!==magicStoneSignature(slots[i].stoneItem);}))throw Error('magic_stone_plan_unsynced');
+    }
+    return {spec:spec,player:player,roleId:String(player.role.id),charIdx:player.curCharIdx,schemeId:active.schemeId,
+      plan:plan,suitId:active.magicStoneInfo.suitId||0,slots:slots};
+  }
+  function sameMagicStoneRole(a,b){
+    return a.spec===b.spec&&a.player===b.player&&a.roleId===b.roleId&&a.charIdx===b.charIdx&&a.schemeId===b.schemeId&&a.plan===b.plan;
+  }
+  function rememberMagicSelection(context,bag){
+    var cells=new Map();
+    bag.cellMap.forEach(function(vo,i){cells.set(i,magicStoneSignature(vo.item));});
+    magicSelection={revision:assist.session+':magic:'+(++magicSequence),at:Date.now(),context:context,bag:bag,
+      slots:context.slots.map(function(s){return magicStoneSignature(s.stoneItem);}),cells:cells};
+    return magicSelection.revision;
+  }
+  function waitForMagicStoneEvent(event,milliseconds,timeout,send,read){
+    return new Promise(function(resolve,reject){
+      var target={},timer,done=false;
+      function finish(error,value){
+        if(done)return;
+        done=true;clearTimeout(timer);magicWaiters.delete(cancel);
+        // Remove outside native event dispatch, so other game listeners still see the event.
+        setTimeout(function(){EventMgr.RemoveEvent(event,target,receive);},0);
+        if(error)reject(error);else resolve(value);
+      }
+      function cancel(){finish(Error('magic_stone_connection_lost'));}
+      function receive(a,b){
+        if(done)return;
+        try{var value=read(a,b);if(value!==undefined)finish(null,value);}catch(e){finish(e);}
+      }
+      EventMgr.AddEvent(event,target,receive);magicWaiters.add(cancel);
+      timer=setTimeout(function(){finish(Error(timeout));},milliseconds);
+      try{send();}catch(e){finish(e);}
+    });
+  }
+  function readMagicStoneEffects(){
+    if(magicEffectPending||magicSavePending)throw Error('magic_stone_busy');
+    var context=magicStoneContext(false),spec=context.spec;
+    if(typeof PlayerControl==='undefined'||typeof PlayerEvent==='undefined'||typeof spec.GetMagicStoneAffixDisplayAttrIds!=='function')throw Error('magic_stone_effects_unavailable');
+    var ids=spec.GetMagicStoneAffixDisplayAttrIds(0);
+    if(!Array.isArray(ids)||!ids.length)throw Error('magic_stone_effects_unavailable');
+    var tag='BossMagicStone_'+Date.now()+'_'+(++magicSequence);
+    var before=context.slots.map(function(s){return magicStoneSignature(s.stoneItem);});
+    magicEffectPending=true;
+    return waitForMagicStoneEvent(PlayerEvent.Update_Role_Attrs,4500,'magic_stone_effects_unconfirmed',function(){
+      // Same native read as the 镶嵌效果 panel, with a tag to correlate this reply.
+      PlayerControl.inst.role_query_sys_attrs_c2s(ids,tag);
+    },function(values,responseTag){
+      if(responseTag!==tag)return;
+      var now=magicStoneContext(false);
+      if(!sameMagicStoneRole(context,now)||context.suitId!==now.suitId||now.slots.some(function(s,i){return magicStoneSignature(s.stoneItem)!==before[i];}))throw Error('magic_stone_loadout_changed');
+      var rows=ids.map(function(id){
+        var cfg=magicStoneCfg('attri_config',id),has=values&&Object.prototype.hasOwnProperty.call(values,id);
+        var attrModel=typeof AttrModel==='undefined' ? null : AttrModel.inst;
+        // The native decoder emits an own key with undefined when the explicit row contains only zeroes.
+        var raw=has && values[id]===undefined ? 0 : has ? values[id] : null;
+        var value=Number.isFinite(raw) ? raw : null;
+        return {attrId:id,name:attrModel ? L(attrModel.GetAttrName(id)) : cfg ? L(cfg.show_name||'') : null,
+          value:value,display:value===null ? null : attrModel ? String(attrModel.GetFormatAttrValue(id,value)) : String(value)};
+      });
+      return {version:1,source:'server',at:Date.now(),complete:rows.every(function(r){return r.value!==null;}),
+        schemeId:now.schemeId,suitId:now.suitId,attributes:rows};
+    }).finally(function(){magicEffectPending=false;});
+  }
+  function setMagicStoneLoadout(m){
+    if(magicSavePending||magicEffectPending)throw Error('magic_stone_busy');
+    var context=magicStoneContext(true),spec=context.spec,snapshot=magicSelection;
+    var loc=locationSnapshot();
+    if(!loc.ready||loc.kind!=='wild'||teamFollowing())throw Error('magic_stone_scene_not_ready');
+    if(spec._editingMagicStonePlanNo>0||spec.GetEditingMagicStonePlanInfo(false)||
+      (spec.tempPreViewMagicStoneInfo&&spec.tempPreViewMagicStoneInfo.size))throw Error('magic_stone_preview_open');
+    if(!snapshot||m.revision!==snapshot.revision||Date.now()-snapshot.at>120000||!sameMagicStoneRole(context,snapshot.context)||
+      context.slots.some(function(s,i){return magicStoneSignature(s.stoneItem)!==snapshot.slots[i];}))throw Error('stale_magic_stone_inventory');
+    var bag=BagModel.inst.GetBagVoByBagType('magic_stone');
+    if(bag!==snapshot.bag||magicStoneSync.get(bag)!==bag.cellMap)throw Error('stale_magic_stone_inventory');
+    if(!Array.isArray(m.changes)||!m.changes.length||m.changes.length>5)throw Error('invalid_magic_stone_changes');
+    var pickType=types.magic_stone_plan.pick_type;
+    var target=context.slots.map(function(s){return {item:s.stoneItem,pick:s.stoneItem ? {key:s.slotId,type:pickType.inlay,idx:s.slotId} : null};});
+    var changed=new Set();
+    m.changes.forEach(function(change){
+      if(!change||!Number.isInteger(change.slotId)||change.slotId<0||change.slotId>=5||changed.has(change.slotId)||
+        !Number.isSafeInteger(change.index)||change.index<0)throw Error('invalid_magic_stone_change');
+      var key=change.slotId,i=change.index,vo,item,pick;
+      changed.add(key);
+      if(change.from==='equipped'){
+        if(i>=5||!(item=context.slots[i].stoneItem))throw Error('magic_stone_source_empty');
+        pick={key:key,type:pickType.inlay,idx:i};
+      }else if(change.from==='bag'){
+        vo=bag.cellMap.get(i);item=vo&&vo.item;
+        if(!item||vo.GetItemType()!=='moshi'||!Number.isInteger(item.item_count)||item.item_count<=0||magicStoneSignature(item)!==snapshot.cells.get(i))throw Error('stale_magic_stone_cell');
+        if(spec.GetBagItemCurrentInlayIndex(vo)!=null)throw Error('select_current_stone_by_equipped_slot');
+        pick=spec.BuildMagicStonePickFromCellIndex(key,i);
+        if(!pick||pick.key!==key||pick.type!==pickType.bag||pick.cell_index!==i)throw Error('magic_stone_source_mismatch');
+      }else throw Error('invalid_magic_stone_source');
+      target[key]={item:item,pick:pick};
+    });
+    var names=new Set(),sources=new Set();
+    target.forEach(function(entry){
+      if(!entry.item)return;
+      var id=entry.item.item_id,cfg=magicStoneCfg('specialization_magicstone',id),name=spec.GetMagicStoneNameType(id);
+      var source=entry.pick.type+':'+(entry.pick.type===pickType.inlay ? entry.pick.idx : entry.pick.cell_index);
+      if(!cfg||!Array.isArray(cfg.specialization_id)||cfg.specialization_id.indexOf(context.schemeId)<0)throw Error('magic_stone_wrong_specialization');
+      if(!Number.isFinite(name)||names.has(name)||sources.has(source))throw Error('duplicate_magic_stone');
+      names.add(name);sources.add(source);
+    });
+    var expected=target.map(function(t){return magicStoneSignature(t.item);});
+    if(expected.every(function(s,i){return s===snapshot.slots[i];}))return {confirmed:true,changed:false,schemeId:context.schemeId,plan:context.plan,suitId:context.suitId};
+    var network=typeof NetNodeMgr!=='undefined' && NetNodeMgr.inst;
+    var recent=network&&network.msgSendTimeDict&&network.msgSendTimeDict.get('specialization_save_stone_plan_c2s');
+    if(Number.isFinite(recent)&&Date.now()-recent<1000)throw Error('magic_stone_native_save_busy');
+    magicSavePending=true;magicSelection=null;
+    return waitForMagicStoneEvent(VocationSpecializationEvent.UpdateMagicStonePlanInfo,5500,'magic_stone_save_unconfirmed',function(){
+      if(spec.SaveUsedMagicStonePlan(function(picks){
+        picks.clear();target.forEach(function(t,i){if(t.pick)picks.set(i,t.pick);});
+      },false)!==true)throw Error('magic_stone_save_rejected');
+    },function(){
+      var now=magicStoneContext(true);
+      if(!sameMagicStoneRole(context,now))throw Error('magic_stone_role_changed');
+      if(now.slots.some(function(s,i){return magicStoneSignature(s.stoneItem)!==expected[i];}))return;
+      return {confirmed:true,changed:true,schemeId:now.schemeId,plan:now.plan,suitId:now.suitId,
+        slots:now.slots.map(function(s){return {slotId:s.slotId,item:s.stoneItem ? magicStoneItem(s.stoneItem) : null};})};
+    }).finally(function(){magicSavePending=false;});
+  }
   function dispatch(m) {
     if(m.op==='readMagicStones')return readMagicStones(m);
+    if(m.op==='readMagicStoneEffects')return readMagicStoneEffects();
+    if(m.op==='setMagicStoneLoadout')return setMagicStoneLoadout(m);
     if(['exploreMap','exploreUI','exploreState','exploreRender','exploreClick','exploreFollow','exploreMove','exploreStop','exploreEvent','exploreTeleports','exploreTeleport','exploreInteract'].indexOf(m.op)>=0)return exploreDispatch(m);
     if(['targetMode','targetTick','targetSelect'].indexOf(m.op)>=0)return targetDispatch(m);
     if(m.op==='assistStatus')return assistStatus();
@@ -1196,21 +1350,26 @@
   function connect() {
     if (stopped) return;
     try {
-      socket = new WebSocket('__CODEX_WS_URL__');
-      socket.onopen=function(){socket.send(JSON.stringify({hello:'yzlm-native-boss-v2',token:'__CODEX_TOKEN__'}));};
-      socket.onmessage=function(e){
+      var peer = socket = new WebSocket('__CODEX_WS_URL__');
+      peer.onopen=function(){peer.send(JSON.stringify({hello:'yzlm-native-boss-v2',token:'__CODEX_TOKEN__'}));};
+      peer.onmessage=function(e){
         var m;
-        try { m=JSON.parse(e.data); var result=dispatch(m); socket.send(JSON.stringify({id:m.id,result:result})); }
-        catch(err){if(socket.readyState===1)socket.send(JSON.stringify({id:m&&m.id,error:String(err&&err.message||err)}));}
+        function fail(err){if(peer.readyState===1)peer.send(JSON.stringify({id:m&&m.id,error:String(err&&err.message||err)}));}
+        function reply(result){if(peer.readyState===1)peer.send(JSON.stringify({id:m.id,result:result}));}
+        try {
+          m=JSON.parse(e.data);var result=dispatch(m);
+          if(result&&typeof result.then==='function')result.then(reply).catch(fail);else reply(result);
+        }catch(err){fail(err);}
       };
-      socket.onclose=function(){
+      peer.onclose=function(){
+        magicSelection=null;magicWaiters.forEach(function(cancel){cancel();});
         try{targetRelease();}catch(e){}targeting.enabled=false;targeting.autoHighest=false;
         assist.redPacketsEnabled=false;assist.fastEnabled=false;
         keyboard.enabled=false;cancelKeyboardSkill();clearArrowKeys();
         if(priorAuto!==null){try{var inWild=locationSnapshot().kind==='wild';suspendHunt();if(inWild)changeOwnedAuto(false);}catch(e){}priorAuto=null;}
         if(!stopped)setTimeout(connect,3000);
       };
-      socket.onerror=function(){};
+      peer.onerror=function(){};
     } catch(e) { setTimeout(connect,3000); }
   }
   // Some older game scripts lack this model. They keep their existing bridge behavior.

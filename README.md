@@ -44,7 +44,7 @@
 | 红包统计 | 顶部「红包」菜单和侧栏可打开独立窗口，查看最近 30 天每日已核验领取数量和按货币统计的金额折线、明细 |
 | 事件记录 | 软件内查看全部事件、红包、弹窗历史、JSON 与 ESC 返回结果，数据保存在本机 |
 | MCP 服务 | 正式 App 内附本机 stdio 服务，支持地图探索、状态观察、图片返回和只读魔石数据；需要 Node 22+，[接入说明](docs/MCP服务.md) |
-| 魔石数据 | 从已加载的魔石背包读取真实格位、数量和逐条潜能，单列实装和保存方案；支持读取底材、潜能和抽取配置。同步未确认时标记数量未知 |
+| 魔石搭配 | 读取实际格位、潜能、实装、保存方案和潜能配置。可按指定格位更换当前方案，等待实装确认，并读取服务器返回的「镶嵌效果」 |
 | 本机探索 API | 令牌鉴权的回环 WebSocket；区域与子地图、采集与宝箱进度、已观测迷雾、界面树与渲染图、只读战斗和寻路状态、原生单事件寻路、位置移动与按钮点击；[接口说明](docs/探索API.md) |
 | 软件更新 | 设置 → 关于与更新，检查正式版本、查看说明、一键下载、验签、安装并重开助手，失败回滚 |
 
@@ -87,6 +87,7 @@ node BossAssistant/Tests/location-runtime.cjs
 node BossAssistant/Tests/targeting-runtime.cjs
 node BossAssistant/Tests/exploration-runtime.cjs
 node BossAssistant/Tests/magic-stone-runtime.cjs
+node BossAssistant/Tests/magic-stone-actions.cjs
 swiftc BossAssistant/Sources/GameCachePolicy.swift BossAssistant/Tests/GameCachePolicyTests.swift -o /tmp/game-cache-tests
 /tmp/game-cache-tests BossAssistant/Resources
 zsh scripts/test-update.sh
