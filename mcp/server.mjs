@@ -20,6 +20,8 @@ export function createServer(game=new GameClient()){
     changes:z.array(z.object({slotId:z.number().int().min(0).max(4),from:z.enum(['bag','equipped']),index:z.number().int().nonnegative()})).min(1).max(5),
   },'setMagicStoneLoadout',false);
   register('game_ui','Read2D UI tree, visible window IDs, text, parent IDs, clickable nodes and revision. Optional viewId focuses one visible window. IDs expire in10 seconds or after another UI read/click.',{viewId:z.number().int().positive().optional()},'exploreUI');
+  register('game_dummy_sample','Read assassin training dummy timer, damage, DPS, distance, auto and ambush icon. Refreshes UI revision. Full indicates icon visibility, not confirmed damage amplification.',{},'dummySample');
+  register('game_dummy_ambush','One bounded forward movement for an authorized assassin training dummy test. Requires auto and ready icon. Stops on icon change, distance or time limit. Verify phase and position. No automatic repeat.',{},'dummyAmbush',false);
   register('game_move','Request native movement to world x,z. Observe actual position with game_state/game_watch to confirm; no teleport bypass.',{x:z.number().finite(),z:z.number().finite()},'exploreMove',false);
   register('game_follow','Follow an authorized gathering/chest/teleport/monster-group/pollution event using native game routing; refuses completed, locked or excluded events.',{eventId:z.number().int().positive()},'exploreFollow',false);
   register('game_event','Inspect one event and its exact native dynamic interaction target, completion, range and blocking reason; prefer this over screenshots.',{eventId:z.number().int().positive()},'exploreEvent');

@@ -57,6 +57,9 @@ def main():
     for test in ["keyboard-runtime.cjs", "assistance-runtime.cjs", "location-runtime.cjs", "targeting-runtime.cjs", "exploration-runtime.cjs", "magic-stone-runtime.cjs", "magic-stone-actions.cjs", "exploration-plan.mjs"]:
         run("node", str(APP / "Tests" / test))
     with tempfile.TemporaryDirectory(prefix="boss-restart-tests-") as folder:
+        dummy_tests = str(Path(folder) / "dummy-tests")
+        run("swiftc", str(APP / "Sources/Bridge.swift"), str(APP / "Sources/DummyAmbush.swift"), str(APP / "Tests/DummyAmbushTests.swift"), "-o", dummy_tests)
+        run(dummy_tests)
         movement_tests = str(Path(folder) / "movement-input-tests")
         run("swiftc", str(APP / "Sources/MovementInput.swift"), str(APP / "Tests/MovementInputTests.swift"), "-o", movement_tests)
         run(movement_tests)

@@ -118,6 +118,8 @@ import CoreGraphics
     var catalog:[CatalogBoss]=[]
     private var recoveryWait:Task<Void,Never>?
     private var huntTask:Task<Void,Never>?
+    private var dummyMoving = false
+    private var manualKeyGeneration = 0
     private var keyboardSendTask:Task<Void,Never>?
     private var pendingKeyboardKeys:[Int]?
     private var backgroundActivity:NSObjectProtocol?
@@ -170,10 +172,13 @@ import CoreGraphics
             guard let self else {throw BridgeFailure(message:"助手已退出")}
             let mutation=["exploreClick","exploreFollow","exploreMove","exploreStop","exploreTeleport","exploreInteract"].contains(op)
             let magicStoneChange=op=="setMagicStoneLoadout"
-            if mutation || magicStoneChange {
+            if op == "dummySample" { return try JSONEncoder().encode(await self.dummySample()) }
+            if mutation || magicStoneChange || op == "dummyAmbush" {
+                guard !self.dummyMoving else {throw BridgeFailure(message:"木桩移动中")}
                 guard !self.recoveryLocked,!self.working else {throw BridgeFailure(message:"账号保护或维护中，操作暂停")}
                 guard !self.running,!self.targetingEnabled else {throw BridgeFailure(message:"请先停止首领攻略和附近集火")}
             }
+            if op == "dummyAmbush" { return try await self.dummyAmbush() }
             let data=try await self.bridge.request(op,fields:fields)
             if mutation {self.log("探索 API：\(op) 已交给游戏执行，完成状态以地图刷新为准")}
             return data
@@ -563,8 +568,56 @@ import CoreGraphics
         do{try await injector.restore();injected=false;message="已还原原始脚本";log("原始缓存已还原，游戏已重启")}
         catch{errorText=error.localizedDescription}
     }
+    private func dummySample() async throws -> DummySample {
+        let state = try await bridge.request("exploreState")
+        let ui = try await bridge.request("exploreUI")
+        return try DummySample(state: state, ui: ui)
+    }
+
+    // Send only the game's existing forward action. Never generate system key events.
+    private func dummyAmbush() async throws -> Data {
+        dummyMoving = true
+        defer { dummyMoving = false }
+        let connection = connectionGeneration, manual = manualKeyGeneration
+        let initial = try await dummySample()
+        guard initial.canStart else { throw BridgeFailure(message: "需在木桩旁开启自动，等待伏击就绪并关闭弹窗") }
+        let clock = ContinuousClock()
+        let start = clock.now
+        var last = initial, sent = false
+        func release() async throws {
+            if sent && connected && connectionGeneration == connection && manualKeyGeneration == manual {
+                _ = try await bridge.request("keyboardKeys", fields: ["keys": [Int]()])
+            }
+        }
+        do {
+            while last.phase == "ready" && last.distance < 12 && start.duration(to: clock.now) < .milliseconds(2350) {
+                guard connected, connectionGeneration == connection, manualKeyGeneration == manual,
+                      keyboardActive, keyboardPreferred, !keyboardWorking, keyboardSendTask == nil,
+                      !working, !running, !targetingEnabled, !recoveryLocked,
+                      last.movementAllowed, last.eid == initial.eid else {
+                    throw BridgeFailure(message: "移动中断，请核对木桩、键盘与游戏状态")
+                }
+                sent = true
+                let data = try await bridge.request("keyboardKeys", fields: ["keys": [38]])
+                let status = try JSONDecoder().decode(KeyboardStatus.self, from: data)
+                guard status.pressed == [38] else { throw BridgeFailure(message: "游戏未接受前进") }
+                try await Task.sleep(nanoseconds: 85_000_000)
+                last = try await dummySample()
+            }
+        } catch {
+            try? await release()
+            throw error
+        }
+        try await release()
+        guard connectionGeneration == connection, manualKeyGeneration == manual, last.eid == initial.eid else {
+            throw BridgeFailure(message: "木桩或控制状态已更改")
+        }
+        return try JSONEncoder().encode(last)
+    }
+
     private func queueKeyboard(_ keys:[Int]) {
         guard connected,keyboardActive,keyboardPreferred else{return}
+        manualKeyGeneration += 1
         pendingKeyboardKeys=keys
         guard keyboardSendTask==nil else{return}
         let connection=connectionGeneration
