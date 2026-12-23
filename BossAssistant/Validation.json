@@ -494,5 +494,14 @@
     "deployment": "Stable v1.7.1 ZIP SHA256 3771f4c67edeeec2e5403dd167ec5907496af193c5e6221e4c0e6dd4376b3795. In-app upgrade from 1.7.0, strict signature and updater verification passed. Installed Runtime and Main-c25fb resource matched. Update check current, input monitoring retained.",
     "live": "Backup and injection restarted the game. Helper connected and installed MCP returned game_state and game_ui.",
     "limits": "Login blocked by another active session. No login retry, character, boss list or combat verification."
+  },
+  "release_1_7_2": {
+    "version": "1.7.2",
+    "build": 59,
+    "commit": "b5c87ba536ce64297e4eae178b758599db64e59c",
+    "tests": "Signed Release 51322131959 passed, including installer tests. Checks 51322131343 first attempt did not acquire a runner. Requested retry and ran full Checks command list locally in a clean checkout, passed. Local app compilation used SDK 26.5. Tested local detection, timer cancellation and suppression, backup recovery, damaged/missing backup, missing interface and conflicting identity.",
+    "deployment": "Stable ZIP SHA256 fc37f19a4953be80e20d529647abd876fbb6c4820684a0f241a608ea3e699c93. In-app upgrade from 1.7.1, installed version/build, strict signature, updater verification and Runtime matched. Update check current and input monitoring retained.",
+    "live": "Main-1629e was absent from bundled profiles and resources. Observed local compatibility pass, automatic countdown, backup matching pre-injection SHA256 60a97f22337b5559e4c49e08c18023857cc490b7a472df3456b2dcc1001afb92, normal game restart and reconnection without pressing inject. MCP script identity matched, character ready and 17 boss entries detected.",
+    "limits": "No live combat or live restore test. Local checks evaluate content consistency and selected interface markers, not publisher identity or gameplay semantics."
   }
 }
