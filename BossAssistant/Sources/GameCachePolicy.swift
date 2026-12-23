@@ -20,7 +20,8 @@ struct GameCacheProfile:Equatable {
         .init(script:"Main-1b53c.js",objectID:"e871d57995560dd3a9cac5830d5bc4581c124146",resource:"OriginalCache-1b53c",originalHash:"112dc0060979a6d4cdac082e26e817c28b6a862f2711fc1b4e1ba176d04207ea"),
         .init(script:"Main-66751.js",objectID:"07565fde5ea2537c9cd6922888eee98dd309a191",resource:"OriginalCache-66751",originalHash:"69d92588e21ef7d4a0be69b58831c8fcf743397053cf3898d9ff842e3171d623"),
         .init(script:"Main-6f10e.js",objectID:"a28080822014c4b530e77def88d0d23a61a8d2bb",resource:"OriginalCache-6f10e",originalHash:"5680fa0a1dc52c02ddf926a8d2350ae6f5a7cd406084fe2ee379da821516f01c"),
-        .init(script:"Main-c25fb.js",objectID:"5dc036e44c9cc00d9bcd9614911fa91235d8e2a6",resource:"OriginalCache-c25fb",originalHash:"b0151c919de346f5ee4c46f3e2a10b47dbe8e118998bce97733d4f9cee52d31f")
+        .init(script:"Main-c25fb.js",objectID:"5dc036e44c9cc00d9bcd9614911fa91235d8e2a6",resource:"OriginalCache-c25fb",originalHash:"b0151c919de346f5ee4c46f3e2a10b47dbe8e118998bce97733d4f9cee52d31f"),
+        .init(script:"Main-1629e.js",objectID:"56ce272bbef74ffe76d7513aedf9d5ac72b9a9cb",resource:"OriginalCache-1629e",originalHash:"60a97f22337b5559e4c49e08c18023857cc490b7a472df3456b2dcc1001afb92")
     ]
 }
 
