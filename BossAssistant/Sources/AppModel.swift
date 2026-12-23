@@ -166,8 +166,6 @@ import CoreGraphics
         if let url=Bundle.main.url(forResource:"Regions",withExtension:"json"),let data=try? Data(contentsOf:url){regions=(try? JSONDecoder().decode([Region].self,from:data)) ?? []}
         if let url=Bundle.main.url(forResource:"BossDrops",withExtension:"json"),let data=try? Data(contentsOf:url){bossDrops=(try? JSONDecoder().decode([String:BossDropInfo].self,from:data)) ?? [:]}
         if let url=Bundle.main.url(forResource:"EquipmentParts",withExtension:"json"),let data=try? Data(contentsOf:url){equipmentParts=(try? JSONDecoder().decode([EquipmentPart].self,from:data)) ?? []}
-        injected=injector.installed
-        cacheMessage=injector.cacheDescription
         bridge.externalRequest={ [weak self] op,fields in
             guard let self else {throw BridgeFailure(message:"助手已退出")}
             let mutation=["exploreClick","exploreFollow","exploreMove","exploreStop","exploreTeleport","exploreInteract"].contains(op)
@@ -194,6 +192,7 @@ import CoreGraphics
             self.connectionGeneration+=1
             let connection=self.connectionGeneration
             if state {
+                self.adaptation.cancel()
                 self.injected=true
                 self.log("游戏已连接");self.message="等待游戏角色就绪…"
                 Task {
@@ -218,8 +217,7 @@ import CoreGraphics
                 self.popupRecordingActive=false
                 self.pendingKeyboardKeys=nil
                 self.assistMessage="游戏未连接 · 自动重连、红包与弹窗处理等待连接"
-                self.cacheMessage=self.injector.cacheDescription
-                self.injected=self.injector.installed
+                self.cacheMessage=self.compatibility
                 self.message="游戏连接已断开"
                 if self.running {self.continuity.manualInput(pressed:false,now:ProcessInfo.processInfo.systemUptime);self.continuity.pause(.connection,now:ProcessInfo.processInfo.systemUptime);self.huntPaused=true;self.huntArmed=false;self.currentTarget=nil;self.message="游戏连接中断，任务保持；每3秒检测，60秒后尝试恢复";self.log(self.message)}
             }
@@ -249,10 +247,7 @@ import CoreGraphics
             while !Task.isCancelled {
                 try? await Task.sleep(nanoseconds:3_000_000_000)
                 guard let self else{return}
-                if !self.connected && !self.working {
-                    let description=self.injector.cacheDescription
-                    if description != self.cacheMessage {self.cacheMessage=description;self.injected=self.injector.installed}
-                }
+                await self.monitorCache()
                 if self.connected && !self.working && !self.running {
                     do {
                         let needsDetection=self.snapshot == nil
@@ -557,15 +552,88 @@ import CoreGraphics
             log(message)
         }catch{errorText=error.localizedDescription;message="检测未完成"}
     }
-    func inject()async {
+    private struct CacheStamp:Equatable {
+        let candidate:GameCachePolicy.Candidate
+        let modified:Date?
+        let size:Int?
+    }
+    @Published var autoAdapt=UserDefaults.standard.object(forKey:"autoAdapt") as? Bool ?? true {
+        didSet {UserDefaults.standard.set(autoAdapt,forKey:"autoAdapt");adaptation.cancel()}
+    }
+    @Published private(set) var compatibility="正在检查游戏兼容性…"
+    private var lastScan:CacheStamp?
+    private var adaptation=AutoAdaptSchedule()
+    private var retryInspectionAfter:Date?
+    private var canAutoAdapt:Bool {
+        autoAdapt && !connected && !recoveryLocked && !targetingEnabled && !running &&
+        bridge.port != 0 && injector.gameRunning && !UpdateController.shared.installing
+    }
+    private func monitorCache()async {
+        guard !working else{adaptation.cancel();return}
+        if let retryInspectionAfter,retryInspectionAfter>Date(){return}
+        do {
+            let item=try injector.current()
+            let info=try item.target.resourceValues(forKeys:[.contentModificationDateKey,.fileSizeKey])
+            let stamp=CacheStamp(candidate:item,modified:info.contentModificationDate,size:info.fileSize)
+            if stamp != lastScan {
+                adaptation.cancel()
+                compatibility="正在检查 \(item.script)…"
+                let checked=try await injector.inspect(item)
+                guard !working,try injector.current()==item else{return}
+                lastScan=stamp
+                injected=checked.installed
+                let kind=checked.selection.profile.resource == nil ? "本机接口检查通过" : "内置适配"
+                compatibility="勇者联盟 1.16.3 · \(item.script) · \(kind) · \(injected ? "已注入" : "未注入")"
+            }
+            guard !connected else{adaptation.cancel();return}
+            cacheMessage=compatibility
+            let handled=UserDefaults.standard.bool(forKey:"adapted."+item.id)
+            guard let seconds=adaptation.remaining(id:item.id,eligible:!injected && canAutoAdapt,
+                                                    handled:handled,now:ProcessInfo.processInfo.systemUptime) else {
+                if !injected && handled {cacheMessage+=" · 如需再次使用，请手动注入"}
+                return
+            }
+            if seconds>0 {
+                cacheMessage="\(item.script) 兼容 · \(seconds) 秒后自动备份、注入并重启游戏，可在设置关闭"
+                return
+            }
+            adaptation.cancel()
+            await inject(automatic:item)
+        } catch {
+            adaptation.cancel()
+            lastScan=nil
+            retryInspectionAfter=Date().addingTimeInterval(15)
+            compatibility="适配已暂停 · "+error.localizedDescription
+            if !connected {cacheMessage=compatibility;injected=false}
+        }
+    }
+    func inject(automatic:GameCachePolicy.Candidate?=nil)async {
         guard !working,bridge.port != 0 else{return};working=true;defer{working=false}
         if running {await pauseHunt(.maintenance,text:"正在更新脚本，任务保持，完成后自动恢复")}
-        do{message="正在识别当前版本并备份注入…";try await injector.inject(port:bridge.port,token:bridge.token);injected=true;cacheMessage=injector.cacheDescription;message="脚本已写入，等待游戏连接验证";log("当前版本脚本已写入，原始缓存已分版本备份；游戏已重启，等待连接验证")}
-        catch{message="注入未完成";errorText=error.localizedDescription}
+        defer{lastScan=nil;retryInspectionAfter=nil;adaptation.cancel()}
+        do {
+            if let item=automatic {
+                guard canAutoAdapt else{return}
+                // Persist before shutdown so an unsuccessful restart cannot loop.
+                UserDefaults.standard.set(true,forKey:"adapted."+item.id)
+            }
+            message="正在识别当前版本并备份注入…"
+            try await injector.inject(port:bridge.port,token:bridge.token,automatic:automatic,canRestart:{self.canAutoAdapt})
+            injected=true
+            message="脚本已写入，等待游戏连接验证"
+            log("当前版本脚本已写入，原始缓存已分版本备份；游戏已重启，等待连接验证")
+        } catch {message="注入未完成";errorText=error.localizedDescription}
     }
     func restore()async {
         guard !working else{return};working=true;defer{working=false};if running {await pauseHunt(.maintenance,text:"正在还原脚本，任务保持，等待可用连接")}
-        do{try await injector.restore();injected=false;message="已还原原始脚本";log("原始缓存已还原，游戏已重启")}
+        defer{lastScan=nil;retryInspectionAfter=nil;adaptation.cancel()}
+        do {
+            let id=try await injector.restore()
+            UserDefaults.standard.set(true,forKey:"adapted."+id)
+            injected=false
+            message="已还原原始脚本"
+            log("原始缓存已还原，游戏已重启")
+        }
         catch{errorText=error.localizedDescription}
     }
     private func dummySample() async throws -> DummySample {

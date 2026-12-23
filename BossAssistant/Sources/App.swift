@@ -98,7 +98,7 @@ struct MainView:View {
         .sheet(isPresented:$showSettings){SettingsView(model:model)}
         .sheet(isPresented:$showEvents){EventHistoryView(model:model)}
         .onReceive(NotificationCenter.default.publisher(for:Notification.Name("BossAssistantInstallReady"))){_ in showSettings=false;showEvents=false}
-        .alert("注入脚本",isPresented:$showInject){Button("取消",role:.cancel){};Button("备份并注入"){Task{await model.inject()}}}message:{Text("将识别当前热更新版本，分版本备份原始缓存，注入脚本并重启游戏一次。支持游戏 1.16.3 的已适配热更新，未知版本会停止并提示。")}
+        .alert("注入脚本",isPresented:$showInject){Button("取消",role:.cancel){};Button("备份并注入"){Task{await model.inject()}}}message:{Text("将识别当前热更新版本，分版本备份原始缓存，注入脚本并重启游戏一次。支持游戏 1.16.3 的已适配热更新，兼容性检查失败会停止并提示。")}
         .alert("还原原始脚本",isPresented:$showRestore){Button("取消",role:.cancel){};Button("还原并重启"){Task{await model.restore()}}}message:{Text("将暂停派发并保留攻略任务，恢复原始游戏脚本，并重启游戏。")}
         .alert("操作提示",isPresented:Binding(get:{model.errorText != nil},set:{if !$0{model.errorText=nil}})){Button("知道了"){model.errorText=nil}}message:{Text(model.errorText ?? "")}
     }

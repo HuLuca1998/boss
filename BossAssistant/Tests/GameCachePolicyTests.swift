@@ -18,6 +18,14 @@ import Foundation
         data.append(body);return data
     }
     static func main()throws {
+        var timer=AutoAdaptSchedule()
+        precondition(timer.remaining(id:"a",eligible:true,handled:false,now:0)==15)
+        precondition(timer.remaining(id:"a",eligible:true,handled:false,now:10)==5)
+        precondition(timer.remaining(id:"b",eligible:true,handled:false,now:15)==15)
+        precondition(timer.remaining(id:"b",eligible:false,handled:false,now:24)==nil)
+        precondition(timer.remaining(id:"b",eligible:true,handled:false,now:30)==15)
+        precondition(timer.remaining(id:"b",eligible:true,handled:false,now:45)==0)
+        precondition(timer.remaining(id:"b",eligible:true,handled:true,now:60)==nil)
         let fm=FileManager.default
         let base=fm.temporaryDirectory.appendingPathComponent("game-cache-tests-"+UUID().uuidString).resolvingSymlinksInPath()
         try fm.createDirectory(at:base,withIntermediateDirectories:true);defer{try? fm.removeItem(at:base)}
@@ -52,7 +60,7 @@ import Foundation
             let compiled=try GameCachePolicy.compiled(selection:selection,base:base)
             assert(compiled[0].lastPathComponent==profile.script+".arm64.cache")
             let resources=URL(fileURLWithPath:CommandLine.arguments[1])
-            let original=try Data(contentsOf:resources.appendingPathComponent(profile.resource+".bin"))
+            let original=try Data(contentsOf:resources.appendingPathComponent(profile.resource!+".bin"))
             let source=try GameCachePolicy.source(original:original,profile:profile)
             assert(!GameCachePolicy.isInjected(original,source:source))
             let patched=source.replacingOccurrences(of:GameCachePolicy.needle,with:",(function(){/* yzlm-native-boss-v2 */})();"+GameCachePolicy.needle)
@@ -61,6 +69,36 @@ import Foundation
             assert(!GameCachePolicy.isInjected(Data("yzlm-native-boss-v2".utf8),source:source))
             reject{_ = try GameCachePolicy.source(original:Data(original.dropLast()),profile:profile)}
         }
+        // Treat a known release as a future update. No bundled profile or resource is available.
+        let fixture=GameCacheProfile.supported.last!
+        let resources=URL(fileURLWithPath:CommandLine.arguments[1])
+        let bytes=try Data(contentsOf:resources.appendingPathComponent(fixture.resource!+".bin"))
+        try put(fixture.objectID,bytes)
+        let item=try GameCachePolicy.candidate(base:base)
+        func inspect()throws->GameCachePolicy.Inspection {
+            try GameCachePolicy.inspect(GameCachePolicy.candidate(base:base),support:base,resources:base,profiles:[])
+        }
+        let fresh=try inspect()
+        precondition(!fresh.installed && fresh.selection.profile.resource==nil)
+        let backup=try GameCachePolicy.backupURL(support:base,key:fresh.selection.profile.backupKey)
+        precondition(!fm.fileExists(atPath:backup.path))
+        try fm.createDirectory(at:backup.deletingLastPathComponent(),withIntermediateDirectories:true)
+        try bytes.write(to:backup)
+        let edited=fresh.source.replacingOccurrences(of:GameCachePolicy.needle,with:",/* yzlm-native-boss-v2 */true"+GameCachePolicy.needle)
+        try Data(edited.utf8).write(to:item.target)
+        let recovered=try inspect()
+        precondition(recovered.installed && recovered.original==bytes)
+        try Data(bytes.dropLast()).write(to:backup)
+        reject{_ = try inspect()}
+        try fm.removeItem(at:backup)
+        reject{_ = try inspect()}
+        try bytes.write(to:item.target)
+        reject{try GameCachePolicy.checkInterfaces(fresh.source.replacingOccurrences(of:"SkillCardItem=class",with:"Missing=class"))}
+        try put(js,tree([("100644","Main-abcde.js",fixture.objectID)]))
+        reject{_ = try GameCachePolicy.inspect(GameCachePolicy.candidate(base:base),support:base,resources:resources)}
+        try put(js,tree([("100644","Main-invalid.js",fixture.objectID)]))
+        reject{_ = try GameCachePolicy.candidate(base:base)}
+        print("PASS: local detection, backup recovery, damaged/missing backup, binding loss and identity conflict")
         let p=GameCacheProfile.supported[1]
         try put(js,tree([("100644","Main-unknown.js",p.objectID)]));reject{_ = try GameCachePolicy.resolve(base:base)}
         try put(js,tree([("100644",p.script,String(repeating:"c",count:40))]));reject{_ = try GameCachePolicy.resolve(base:base)}
@@ -76,7 +114,7 @@ import Foundation
         try fm.createSymbolicLink(at:path,withDestinationURL:URL(fileURLWithPath:"/tmp/outside-cache"))
         reject{_ = try GameCachePolicy.resolve(base:base)}
         if CommandLine.arguments.count>2 {
-            let current=try GameCachePolicy.resolve(base:URL(fileURLWithPath:CommandLine.arguments[2]))
+            let current=try GameCachePolicy.inspect(GameCachePolicy.candidate(base:URL(fileURLWithPath:CommandLine.arguments[2])),support:base,resources:resources).selection
             print("Read-only live resolution: \(current.profile.script), root \(current.root)")
         }
         print("PASS: all \(GameCacheProfile.supported.count) supported hot updates, exact current tree selection, original hashes, patched identity, version mismatch, ambiguity, malformed trees, traversal and symlink rejection")

@@ -25,6 +25,13 @@ struct SettingsView:View {
                 VStack(alignment:.leading,spacing:20){
                     if page==0 {
                         Text("辅助功能").font(.headline)
+                        Group {
+                            Text("游戏热更新").font(.headline)
+                            Text(model.compatibility).font(.caption).textSelection(.enabled)
+                            Toggle("兼容时自动备份、注入并重启游戏",isOn:$model.autoAdapt).disabled(model.working)
+                            Text("仅在游戏运行且助手未连接时执行，倒计时 15 秒。攻略、集火或账号保护期间暂停。每个版本只自动尝试一次，手动还原后请自行注入。关闭后仍会检查兼容性。").font(.caption).foregroundStyle(.secondary)
+                            Divider()
+                        }
                         Picker("自动攻略重启间隔",selection:$model.restartIntervalMinutes){
                             Text("1分钟（测试）").tag(1)
                             Text("5分钟").tag(5)

@@ -23,20 +23,19 @@ final class Injector {
         let data=try url.bookmarkData(options:.withSecurityScope,includingResourceValuesForKeys:nil,relativeTo:nil)
         try data.write(to:support.appendingPathComponent("CacheAccess.bookmark"),options:.atomic)
     }
-    private func original(_ selection:GameCacheSelection)throws->Data {
-        guard let url=Bundle.main.url(forResource:selection.profile.resource,withExtension:"bin") else{throw BridgeFailure(message:"当前游戏版本的原始脚本缺失，请重新安装首领助手")}
-        let data=try Data(contentsOf:url)
-        guard GameCachePolicy.hash(data)==selection.profile.originalHash else{throw BridgeFailure(message:"原始脚本校验失败，未修改游戏")}
-        return data
+    @MainActor var gameRunning:Bool {
+        !NSRunningApplication.runningApplications(withBundleIdentifier:GameInstallation.bundleID).isEmpty
     }
-    var installed:Bool {
-        guard let selection=try? GameCachePolicy.resolve(base:cache),let data=try? original(selection),
-              let source=try? GameCachePolicy.source(original:data,profile:selection.profile),let current=try? Data(contentsOf:selection.target) else{return false}
-        return GameCachePolicy.isInjected(current,source:source)
+    @MainActor func current()throws->GameCachePolicy.Candidate {
+        try GameInstallation.validate(at:gameURL())
+        return try GameCachePolicy.candidate(base:cache)
     }
-    var cacheDescription:String {
-        do{return "当前游戏脚本：\(try GameCachePolicy.resolve(base:cache).profile.script) · 已适配"}
-        catch{return error.localizedDescription}
+    func inspect(_ item:GameCachePolicy.Candidate)async throws->GameCachePolicy.Inspection {
+        guard let resources=Bundle.main.resourceURL else{throw BridgeFailure(message:"应用资源缺失")}
+        let folder=support
+        return try await Task.detached(priority:.utility) {
+            try GameCachePolicy.inspect(item,support:folder,resources:resources)
+        }.value
     }
     @MainActor private func quitGame()async throws {
         for app in NSRunningApplication.runningApplications(withBundleIdentifier:"com.yzlm.game") {
@@ -65,16 +64,21 @@ final class Injector {
     }
     @MainActor private func replace(selection:GameCacheSelection,before:Data,after:Data,original:Data)async throws {
         let fm=FileManager.default
-        let folder=support.appendingPathComponent("Backups/\(selection.profile.originalHash)")
+        let backup=try GameCachePolicy.backupURL(support:support,key:selection.profile.backupKey)
+        let folder=backup.deletingLastPathComponent()
         try fm.createDirectory(at:folder,withIntermediateDirectories:true,attributes:[.posixPermissions:0o700])
-        let backup=folder.appendingPathComponent("OriginalCache.bin")
         if !fm.fileExists(atPath:backup.path){try original.write(to:backup,options:.atomic)}
         guard try GameCachePolicy.hash(Data(contentsOf:backup))==selection.profile.originalHash else{throw BridgeFailure(message:"当前版本备份校验失败，未修改游戏")}
+        let expected=GameCachePolicy.Candidate(root:selection.root,script:selection.profile.script,id:selection.profile.objectID,target:selection.target)
+        guard try current()==expected,try GameCachePolicy.readScript(selection.target)==before else {
+            throw BridgeFailure(message:"检测期间游戏缓存已变化，停止操作")
+        }
+        _=try GameCachePolicy.compiled(selection:selection,base:cache)
         try await quitGame()
         var changed=false,saved=[(URL,Data)]()
         do {
             // Refuse a hot update that completed during normal shutdown.
-            guard try GameCachePolicy.resolve(base:cache)==selection,
+            guard try GameCachePolicy.candidate(base:cache)==expected,
                   try Data(contentsOf:selection.target)==before else{throw BridgeFailure(message:"游戏缓存已变化，请重新操作；未改写缓存")}
             let compiled=try GameCachePolicy.compiled(selection:selection,base:cache)
             for file in compiled where fm.fileExists(atPath:file.path){saved.append((file,try Data(contentsOf:file)))}
@@ -98,24 +102,28 @@ final class Injector {
             throw error
         }
     }
-    @MainActor func inject(port:UInt16,token:String)async throws {
-        try GameInstallation.validate(at:gameURL())
-        try await authorizeCache()
-        let selection=try GameCachePolicy.resolve(base:cache),original=try original(selection)
-        let source=try GameCachePolicy.source(original:original,profile:selection.profile)
-        let before=try Data(contentsOf:selection.target)
-        guard GameCachePolicy.hash(before)==selection.profile.originalHash || GameCachePolicy.isInjected(before,source:source) else{throw BridgeFailure(message:"当前主脚本与已适配版本不符，未修改游戏")}
+    @MainActor func inject(port:UInt16,token:String,automatic:GameCachePolicy.Candidate?=nil,
+                           canRestart:()->Bool={true})async throws {
+        if automatic == nil {try await authorizeCache()}
+        let item=try current()
+        guard automatic == nil || item==automatic else{throw BridgeFailure(message:"热更新已变化，取消自动适配")}
+        let checked=try await inspect(item)
+        let selection=checked.selection, source=checked.source, before=checked.current, original=checked.original
+        if automatic != nil {
+            guard !checked.installed,gameRunning,canRestart() else{throw BridgeFailure(message:"游戏状态已变化，自动适配已取消")}
+        }
         guard let url=Bundle.main.url(forResource:"Runtime",withExtension:"js") else{throw BridgeFailure(message:"应用脚本资源缺失")}
         var runtime=try String(contentsOf:url,encoding:.utf8)
         runtime=runtime.replacingOccurrences(of:"__CODEX_WS_URL__",with:"ws://127.0.0.1:\(port)/game").replacingOccurrences(of:"__CODEX_TOKEN__",with:token).replacingOccurrences(of:"__CODEX_SCRIPT_ID__",with:selection.profile.script)
         let patched=source.replacingOccurrences(of:GameCachePolicy.needle,with:","+runtime+GameCachePolicy.needle)
         try await replace(selection:selection,before:before,after:Data(patched.utf8),original:original)
     }
-    @MainActor func restore()async throws {
+    @MainActor func restore()async throws->String {
         try await authorizeCache()
-        let selection=try GameCachePolicy.resolve(base:cache),original=try original(selection)
-        let source=try GameCachePolicy.source(original:original,profile:selection.profile),before=try Data(contentsOf:selection.target)
-        guard GameCachePolicy.isInjected(before,source:source) else{throw BridgeFailure(message:"当前游戏版本未检测到本助手注入，未执行还原")}
+        let checked=try await inspect(current())
+        let selection=checked.selection, original=checked.original, before=checked.current
+        guard checked.installed else{throw BridgeFailure(message:"当前游戏版本未检测到本助手注入，未执行还原")}
         try await replace(selection:selection,before:before,after:original,original:original)
+        return selection.profile.objectID
     }
 }
