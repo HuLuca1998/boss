@@ -866,6 +866,32 @@
     return result;
   }
   function exploreDistance(a,b){return a&&b?Math.hypot(a.x-b.x,a.z-b.z):null;}
+  // The native pollution gauge belongs to the event. Nearby training dummies
+  // and objects attached to other points must never be counted or followed.
+  function pollutionState(c,heroPos){
+    if(c.type!==23)return null;
+    var model=OutEventModel.inst,objects=[],total=null,cleared=null;
+    if(typeof model.GetTotalSceneObjNum==='function'&&typeof model.GetRotEventSceneObjProgress==='function'){
+      total=model.GetTotalSceneObjNum(c.id);
+      cleared=model.GetRotEventSceneObjProgress(c.id);
+    }
+    if(heroPos&&typeof CompEnum!=='undefined'&&CompEnum.GSceneObjects!==undefined){
+      var ctx=targetContext(true),world=ctx&&ctx.world;
+      var group=world&&world.GetGlobalComp(CompEnum.GSceneObjects);
+      var points=group&&group.GetPointMapByInstanceId(c.ins_id);
+      if(points&&typeof model.GetAttachAreaEventId==='function')points.forEach(function(ids,point){
+        if(model.GetAttachAreaEventId(c.ins_id,point)!==c.id)return;
+        ids.forEach(function(id){
+          var entity=world.GetEntity(id);
+          if(!entity||entity.type!==10||UtilsInterface.EntityUtils.CheckEntityHasDieTypeTag(entity))return;
+          var transform=entity.Get(RCompEnum.RTransform),pos=transform&&transform.pos;
+          if(pos&&Number.isFinite(pos.x)&&Number.isFinite(pos.z))
+            objects.push({id:String(id),position:{x:pos.x,z:pos.z},distance:exploreDistance(heroPos,pos)});
+        });
+      });
+    }
+    return {total:total,cleared:cleared,ready:total>0&&cleared===total,objects:objects.sort(function(a,b){return a.distance-b.distance;})};
+  }
   function exploreEvent(m){
     var c=exploreEventConfig(m.eventId),model=OutEventModel.inst,wild=WildIdleModel.inst;
     var info=model.GetSimpleEventInfo(c.ins_id,c.id),live=model.GetOutEventInfoByEventId(c.id),status=live?live.status:info?info.status:null;
@@ -873,7 +899,7 @@
     var uid=typeof model.GetCurDynShowOutEventUID==='function'?model.GetCurDynShowOutEventUID():null;
     var entity=uid!=null&&typeof OutEventEntityMgr!=='undefined'?OutEventEntityMgr.inst.GetOutEventEntity(uid):null;
     var matched=!!(entity&&entity.outEventCfg&&entity.outEventCfg.id===c.id),hud=matched&&typeof entity.GetHud==='function'?entity.GetHud():null;
-    var modal=exploreModal(),reason=null,done=!!info&&info.status===types.outevent_status.got;
+    var pollution=pollutionState(c,heroPos),modal=exploreModal(),reason=null,done=!!info&&info.status===types.outevent_status.got;
     if(!exploreInteractiveType(c))reason='event_not_authorized';
     else if(!wild.CheckFieldIsUnlock(field))reason='field_locked';
     else if(done)reason='event_already_done';
@@ -884,6 +910,7 @@
     else if(!matched)reason='dynamic_target_mismatch';
     else if(exploreDistance(loc.heroPos,p)===null||exploreDistance(loc.heroPos,p)>15)reason='target_out_of_range';
     else if(!hud||typeof hud.TriggerFunc!=='function')reason='native_interaction_unavailable';
+    else if(pollution&&!pollution.ready)reason='pollution_objects_pending';
     else if(status===types.outevent_status.unable)reason='prerequisite_unmet';
     else if(typeof WildModel!=='undefined'&&WildModel.inst.CheckWildSyncMemberOperateForbid(false))reason='party_operation_forbidden';
     else if(typeof OutEventGeneralModel!=='undefined'&&OutEventGeneralModel.inst.CheckIsAnyOutEventInteract())reason='interaction_in_progress';
@@ -898,7 +925,7 @@
     });
     return {version:1,at:Date.now(),eventId:c.id,fieldId:field,type:c.type,typeName:model.GetEventTypeName(c.type),
       position:{x:p.x,y:p.y,z:p.z},location:loc,distance:exploreDistance(heroPos,p),observed:!!(info||live),status:status,done:done,
-      authorized:exploreInteractiveType(c),conditions:{trigger:c.trigger_limit||null,description:c.trigger_limit_desc?L(c.trigger_limit_desc):null},
+      pollution:pollution,authorized:exploreInteractiveType(c),conditions:{trigger:c.trigger_limit||null,description:c.trigger_limit_desc?L(c.trigger_limit_desc):null},
       route:{active:route.IsInSingleOutEventRouting(),eventId:route.singleOutEventRoutingEventId||null,targetWalkable:heroPos?MapPathMgr.inst.CheckIsMapReachable(p.x,p.z):null,candidateBarriers:barriers},
       interaction:{canInteract:reason===null,reason:reason,dynamicUid:uid,dynamicEventId:entity&&entity.outEventCfg?entity.outEventCfg.id:null,modal:modal}};
   }
