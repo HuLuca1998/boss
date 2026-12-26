@@ -1,4 +1,4 @@
 interface:
   display_name: "勇者联盟地图探索"
-  short_description: "通过首领助手 MCP 补齐地图探索、传送和神像，使用数据核验结果"
-  default_prompt: "检查当前区域，完成已授权的剩余探索与神像，排除方尖碑和聚魂匣。"
+  short_description: "规划开图顺序，清理被污染物和首领，核验探索并复盘耗时"
+  default_prompt: "使用 $hero-alliance-exploration 核实目标区域，按前置顺序完成已授权探索，核验污染和剩余项目，汇总耗时。"
