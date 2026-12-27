@@ -32,6 +32,12 @@ import CoreGraphics
         if !report.event.isEmpty {log("自动组队 · "+report.event)}
         partyResume=report.resume
         manualPartyHold=report.manual == true
+        if report.polling == true && report.hold && !report.managed && !manualPartyHold &&
+            current.areaId==area && current.party?.inTeam==false && !working && !recoveryLocked &&
+            !targetingEnabled && !selectionStopPending && continuity.canResume(now:ProcessInfo.processInfo.systemUptime) {
+            if huntPaused {log("已恢复自动巡检 · "+report.text)}
+            continuity.resumed();huntPaused=false
+        }
         partyManaged=report.managed
         if !report.managed {partyExit=false}
         return report.hold

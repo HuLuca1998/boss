@@ -200,3 +200,15 @@ NotifySureView.prototype.OnleftBtnClick=()=>calls.push('blocked');view=new Notif
 tick();tick(3);tick(3);assert.match(tick(3).text,/手动关闭/);assert.deepEqual(calls,['blocked','blocked']);
 NotifySureView.prototype.OnleftBtnClick=nativeCancel;
 console.log('PASS orphan follow recovery, fresh ad, valid follow, interruption, modal guards and retry limit');
+reset();config.threshold=0;
+const roster={team_setting:{instance_type:0,need_apply:false},agent_list:[{}],leader_id:'L2'};
+let partial={};tm.GetTeamInfoById=()=>partial;
+ads.push(ad(2));tick();const polling=tick(3);assert(polling.polling && polling.hold && !polling.managed);
+partial={team_setting:roster.team_setting};tick();assert(!calls.length);
+partial={...roster,npc_list:{}};tick();assert(!calls.length);
+partial=roster;tick();assert.deepEqual(calls,['join:2']);
+reset();tm.GetTeamInfoById=id=>String(id)==='3'?{}:roster;
+ads.push(ad(3),ad(2,1));tick();tick(3);assert.deepEqual(calls,['join:2']);
+reset();joined();assert.equal(tick().polling,false);team=null;area=11;assert.equal(tick().polling,false);
+area=10;view={};assert.equal(tick().polling,false);view=null;sync=true;assert.equal(tick().polling,false);
+console.log('PASS incomplete recruitment cache, next valid ad, recovered roster and resumed polling guards');

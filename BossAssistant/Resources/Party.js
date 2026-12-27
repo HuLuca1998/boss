@@ -51,6 +51,10 @@ function partyCandidate(p,c,now){
     if(!(ad.min<=level && level<=ad.max && ad.count>=c.members && ad.cap-ad.count>=c.slots))return;
     if(p.bans.has('t'+ad.id)||p.bans.has('l'+ad.leader)||matches(c.exclude,ad.text))return;
     var m=TeamModel.inst,t=m.GetTeamInfoById(ad.id);
+    // Recruitment cache entries may be placeholders while the roster loads.
+    // Skip only that listing and reconsider it on the next scan.
+    if(t && (!t.team_setting || !Array.isArray(t.agent_list) ||
+      (t.npc_list!=null && !Array.isArray(t.npc_list))))return;
     if((m._applyTeamList && m.HasApplyThisTeam(ad.id)) || (t && (t.team_setting.need_apply || t.team_setting.instance_type!==TeamDefine.FreeTeamInstType ||
       t.agent_list.length+(t.npc_list||[]).length+c.slots>ad.cap || String(t.leader_id)!==ad.leader)))return;
     if(c.verifiedOnly && !t)return;
@@ -165,7 +169,7 @@ function partyFresh(baseline,rows){
 function partyTick(m){
   var c=m.config,now=Date.now()/1000,tm=TeamModel.inst,t=tm.MyTeamInfo,role=String(PlayerModel.inst.role.id);
   if(!party || party.role!==role || party.run!==m.run)partySession(role).run=m.run;
-  var p=party,a=p.active,q=p.pending,view=keyboardTopView().view;
+  var polling=false,p=party,a=p.active,q=p.pending,view=keyboardTopView().view;
   function result(text,hold,event){
     var active=p.active;
     var resume=active?JSON.stringify({role:role,run:m.run,area:m.area,id:active.id,leader:active.leader,
@@ -174,7 +178,7 @@ function partyTick(m){
       nextPost:active.nextPost,transfer:active.transfer,leaving:active.leaving,
       joins:p.joins,kills:p.kills}):null;
     return {text:text,hold:!!hold,managed:!!active || !!p.returnHome,event:event||'',joins:p.joins,kills:p.kills,
-      manual:!!t && !active && !p.pending && !c.observe,resume:resume};
+      polling:polling,manual:!!t && !active && !p.pending && !c.observe,resume:resume};
   }
   // A join may disappear before the first team snapshot. The native dialog
   // can outlive membership and then block every later create/join.
@@ -370,6 +374,7 @@ function partyTick(m){
       ' · 本队冷却 '+a.gains+' · 剩余 '+Math.floor(Math.max(0,remaining)/60)+'分'+Math.max(0,remaining)%60+'秒',true,battleEvent);
   }
   if(!here || (!t && WildModel.inst.CheckIsWildSync()))return result('等待本人区域',true);
+  polling=!t && !view && !tm.IsInTeam;
   if(p.baseline){
     if(!partyFresh(p.baseline,normal)){
       if(now-p.returnAt>=6){p.returnAt=now;MapModel.inst.RequestBossReviveInfo(s.areaId);}
