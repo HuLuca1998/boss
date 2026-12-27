@@ -15,7 +15,7 @@ function partySession(role){
 function partyInfo(){
   try {
     var m=TeamModel.inst;
-    return {version:1,inTeam:!!m.IsInTeam,leader:!!m.ImLeader,following:!!teamFollowing(),
+    return {version:1,batch:true,inTeam:!!m.IsInTeam,leader:!!m.ImLeader,following:!!teamFollowing(),
       compatible:typeof TeamControl.inst.SendRecruit==='function' && typeof m.LeaveTeam==='function' &&
       typeof OutEventModel.inst.UpdateOutEventInfoMap==='function' && typeof WildModel.inst.GetWildSyncLeaderId==='function' &&
       typeof BadWordFilter.CheckOrFilterWords==='function' && TeamDefine.FreeTeamInstType===0 &&
@@ -174,6 +174,7 @@ function partyTick(m){
   var s=snapshot(),here=s.areaId===m.area,free=TeamDefine.FreeTeamInstType;
   if(!s.location.ready || s.location.kind!=='wild' || s.isTeleporting)return result('组队等待场景稳定',true);
   var rows=s.rows.filter(function(b){return m.selected.indexOf(b.insId+'-'+b.pointId)>=0;});
+  if(c.threshold===0)rows=rows.filter(function(b){return b.status!=='blocked' && (b.kind!=='areaBoss'||b.keyCount>0);});
   var ready=rows.filter(function(b){return b.status==='ready' && (b.kind!=='areaBoss'||b.keyCount>0);});
   var normal=rows.filter(function(b){return b.kind==='normal';});
   var done=normal.length>0 && normal.every(function(b){return b.status==='cooldown';}) &&
@@ -270,16 +271,30 @@ function partyTick(m){
     }
     p.baseline=null;
   }
-  if(ready.length){
+  // Only personal map data may set the batch deadline. Never use the leader's cooldowns.
+  var batch=c.threshold===0;
+  var eligible=rows;
+  var need=batch?Math.max(1,Math.ceil(eligible.length/2)):c.threshold;
+  var waiting=batch && !a && !p.soloBatch && ready.length<need;
+  var label=waiting?'本人可打 '+ready.length+'/'+eligible.length+' · 满 '+need+' 个开打 · ':'';
+  if(batch && !a && !p.soloBatch && (!eligible.length || eligible.some(function(b){return b.status==='unknown';}))){
+    if(!p.checkedAt || now-p.checkedAt>=10){p.checkedAt=now;MapModel.inst.RequestBossReviveInfo(s.areaId);}
+    return result(eligible.length?'等待本人首领状态':'没有可参与的首领',true);
+  }
+  if(waiting && (!p.checkedAt || now-p.checkedAt>=15)){
+    p.checkedAt=now;MapModel.inst.RequestBossReviveInfo(s.areaId);
+  }
+  if(ready.length && !waiting){
     p.doneAt=0;
     if(a){
       if(!view && !tm.CheckIsForbidTeamOpt()){
-        partyRecruit(p,a,c,now);
+        if(ready.length>=need)partyRecruit(p,a,c,now);
         if(a.checking && !a.checked && a.note==='检查招募文案' && now-a.start<3)return result(a.note,true);
       }
       return result('带队中 · '+(a.note||'自由队'),false);
     }
-    if(c.host && !p.skipHost && ready.length>=c.threshold && !view && !tm.CheckIsForbidTeamOpt()){
+    if(batch && c.host && !p.skipHost && (view || tm.CheckIsForbidTeamOpt()))return result('等待允许创建自由队',true);
+    if(c.host && !p.skipHost && ready.length>=need && !view && !tm.CheckIsForbidTeamOpt()){
       if(!p.listen){
         p.createdHandler=function(){
           if(party===p && p.pending && p.pending.host && tm.MyTeamInfo)p.pending.created=String(tm.MyTeamInfo.team_id);
@@ -292,9 +307,12 @@ function partyTick(m){
       TeamControl.inst.team_create_team_c2s(setting,false,false);
       return result('创建自由队',true);
     }
+    if(batch)p.soloBatch=true;
     return result('个人攻略',false);
   }
-  if(!done){p.doneAt=0;return result('等待确认冷却',false);}
+  if(batch && !ready.length && rows.length && rows.every(function(b){return b.status==='cooldown';}))done=true;
+  if(!done && !waiting){p.doneAt=0;return result('等待确认冷却',batch);}
+  p.soloBatch=false;
   p.skipHost=false;
   if(!p.doneAt){p.doneAt=now;p.check=partyBaseline();MapModel.inst.RequestBossReviveInfo(s.areaId);return result('复核个人冷却',true);}
   if(now-p.doneAt<3)return result('复核个人冷却',true);
@@ -303,11 +321,17 @@ function partyTick(m){
     return result('等待个人冷却回执',true);
   }
   if(a)return c.disband?leave('带队完成',c.doneBan,false):result('保留自由队',false);
-  if(!c.join || now<p.next || view)return result('等待个人刷新或换队',false);
+  if(!c.join || now<p.next || view)return result(label+'等待个人刷新或换队',waiting);
   var cd=Math.min.apply(null,rows.filter(function(b){return b.status==='cooldown' && b.cdSeconds>0;}).map(function(b){return b.cdSeconds;}));
-  if(cd<=c.reserve)return result('本人首领即将刷新',false);
+  if(waiting){
+    var timers=eligible.filter(function(b){return b.status==='cooldown' && b.cdSeconds>0;})
+      .map(function(b){return b.cdSeconds;}).sort(function(x,y){return x-y;});
+    cd=timers[need-ready.length-1];
+    if(!Number.isFinite(cd))return result(label+'等待刷新时间',true);
+  }
+  if(cd<=c.reserve)return result(label+'本人首领即将刷新',waiting);
   var candidate=partyCandidate(p,c,now);
-  if(!candidate || tm.CheckIsForbidTeamOpt())return result('等待自由招募',false);
+  if(!candidate || tm.CheckIsForbidTeamOpt())return result(label+'等待自由招募',waiting);
   p.after=Time.GetServerTime();
   suspendHunt();
   p.pending={host:false,id:candidate.id,leader:candidate.leader,deadline:now+c.joinWait,home:Number.isFinite(cd)?now+cd:null};

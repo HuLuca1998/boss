@@ -109,3 +109,5 @@ node mcp/call.mjs game_party_settings
 - `game_party_configure` 接收 patch 对象，例如 `{"patch":{"minutes":10,"age":15,"pollution":1}}`。先读设置获取全部键，修改需停止自动攻略。enabled 是总开关，observe 是仅观察。pollution 取 0 忽略、1 全区、2 当前分图、3 所选点。host、publish、join 分别控制带队、发布和跟队。配置会保存。
 - `game_party_action` 是独立的真实单步操作，即使自动组队关闭或仅观察也会执行。须先停止攻略和集火。每次仅执行一个 action。create 建立免审核自由队。join 需要填写刚读取的 candidate.teamId，候选变化即拒绝。follow 需要核对 followDialog 为真，点击后检查 synced。recruit 仅发布到招募频道，须用户授权并传与设置 ad 完全一致的 text。leave 退出。除 create 外都要传字符串 teamId。仅操作当前连接调试接口创建或加入的队伍。每次执行后读状态确认，requested 不代表完成，不能盲目重试。
 - 自动组队只在应用内的自动攻略中运行。停止、断连或身份变化不会自动接管留存队伍。跟队时禁止派发个人首领寻路，遇到未知弹窗不自动确认。污染和冷却分开验证，事件来源未知时按配置等待或退出。
+
+1.7.8 起 game_party_configure 的 threshold 设为 0 表示至少一半刷新后开队并清完整轮。1 至 10 为固定建队门槛，低于固定门槛可单打。

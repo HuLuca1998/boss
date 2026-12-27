@@ -11,7 +11,7 @@ struct Boss:Codable,Identifiable,Hashable {
     var statusLabel:String {switch status{case "ready":return "已刷新";case "cooldown":return "冷却中";case "blocked":return "未解锁";default:return "待检测"}}
     var countdown:String {guard let cdSeconds else{return "—"};let v=max(0,Int(cdSeconds));return v==0 ? "可前往" : String(format:"%02d:%02d",v/60,v%60)}
 }
-struct PartyCapability:Codable {let compatible:Bool;let inTeam:Bool?;let leader:Bool?}
+struct PartyCapability:Codable {var batch:Bool?=nil;let compatible:Bool;let inTeam:Bool?;let leader:Bool?}
 struct Snapshot:Codable {
     var party:PartyCapability?=nil
     var scriptIdentity:String?=nil

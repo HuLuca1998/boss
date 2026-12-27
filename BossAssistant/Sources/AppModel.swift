@@ -14,7 +14,7 @@ import CoreGraphics
 
     private func checkParty(_ current:Snapshot,area:Int,run:Int) async throws -> Bool {
         guard partySettings.enabled else{return false}
-        guard current.party?.compatible==true else {
+        guard current.party?.compatible==true, partySettings.threshold != 0 || current.party?.batch==true else {
             partyStatus="组队接口不可用，请重新注入或检查游戏版本"
             return true
         }

@@ -69,3 +69,24 @@ assert.throws(()=>debug('join','1'));debug('join','2');joined();view=new NotifyS
 assert.throws(()=>debug('leave','9'));debug('leave','2');assert.deepEqual(calls,['join:2','follow','leave']);
 reset();joined();assert.throws(()=>debug('leave','2'));assert.equal(calls.length,0);
 console.log('PASS party freshness, follow confirmation, map owner, timeout, exit, team identity, recruitment, diagnostic actions');
+function batch(count,ready){
+ reset();config.threshold=0;
+ rows=Array.from({length:count},(_,i)=>({...rows[0],pointId:i+2,status:i<ready?'ready':'cooldown',cdSeconds:i<ready?0:(i-ready+1)*20}));
+}
+function step(delta=0){now+=delta;return ctx.partyTick({config,run:1,selected:rows.map(b=>b.insId+'-'+b.pointId),area:10});}
+batch(16,7);assert(step().hold);assert(step(3).hold);assert.deepEqual(calls,[]);
+rows[7].status='ready';rows.push({...rows[0],pointId:123,kind:'areaBoss',keyCount:0},{...rows[0],pointId:124,status:'blocked'});
+step();assert.deepEqual(calls,['create']);
+team={team_id:'mine',leader_id:'me',team_setting:{instance_type:0},agent_list:[{}]};created();step();step();filter(false);
+assert.equal(step().hold,false);assert.deepEqual(calls,['create','send:装备']);
+rows[0].status='cooldown';assert.equal(step().hold,false);
+for(const b of rows.slice(0,16))b.status='cooldown';
+step();step(3);assert.equal(calls.at(-1),'leave');
+batch(15,7);config.join=false;assert(step().hold);assert(step(4).hold);assert.deepEqual(calls,[]);
+rows[7].status='ready';step();assert.deepEqual(calls,['create']);
+batch(16,1);ads.push(ad(2));step();step(3);assert.deepEqual(calls,['join:2']);
+assert.equal(ctx.party.pending.home,now+140);
+batch(16,7);ads.push(ad(2));step();assert(step(3).hold);assert.deepEqual(calls,[]);
+batch(16,8);rows[8].status='unknown';assert(step().hold);assert.deepEqual(calls,[]);
+batch(16,8);config.host=false;assert.equal(step().hold,false);rows[0].status='cooldown';assert.equal(step().hold,false);
+console.log('PASS half-ready batch, odd counts, excluded bosses, full sweep, countdown, reserve, stale status');

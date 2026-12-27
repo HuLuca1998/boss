@@ -2,7 +2,7 @@ import SwiftUI
 
 struct PartySettings: Codable, Equatable {
     var enabled=false, observe=true, host=true, publish=true, disband=true, join=true
-    var threshold=1, create=5, posts=1, postGap=60
+    var threshold=0, create=5, posts=1, postGap=60
     var ad="装备", include="装备", exclude=""
     var age=15, members=1, slots=1, joinWait=8, load=15, gap=5, failures=3, rest=60
     var verifiedOnly=false, requireWord=false, rank=true
@@ -58,7 +58,7 @@ struct PartySettingsView:View {
                 Button("退出助手管理的队伍"){model.partyExit=true}.disabled(!model.partyManaged || model.partyExit)
             }
         }
-        Text("刷装备方案会开自由队，在招募频道发一次「装备」后直接打。打完只找最新自由招募，入队跟随。发现污染、队长停滞 60 秒或 3 分钟无进展就退队。").font(.callout)
+        Text("刷装备方案等所选首领至少一半可打再开自由队（无钥匙的区域首领不计），在招募频道发一次「装备」后直接打。打完只找最新自由招募，入队跟随。发现污染、队长停滞 60 秒或 3 分钟无进展就退队。").font(.callout)
         number("最长跟队时间（从入队确认开始）",options.minutes,1...60,"分钟")
         DisclosureGroup("高级设置") {
             Picker("组队设置",selection:$tab){
@@ -81,7 +81,12 @@ struct PartySettingsView:View {
 
     @ViewBuilder var hosting:some View {
         Toggle("有可打首领时创建自由队（免审核）",isOn:options.host)
-        number("最低可打首领数",options.threshold,1...10,"个")
+        Toggle("至少一半可打再开队和攻略，不足时继续找队",isOn:Binding(
+            get:{model.partySettings.threshold==0},
+            set:{model.partySettings.threshold=$0 ? 0 : 1}))
+        if model.partySettings.threshold>0 {
+            number("最低建队数（不足时单打）",options.threshold,1...10,"个")
+        }
         number("等待建队确认",options.create,2...15)
         Toggle("只在招募频道发送自由组队招募，不等队员",isOn:options.publish)
         TextField("招募备注，最多 30 字，不能包含 #",text:options.ad)
@@ -91,7 +96,7 @@ struct PartySettingsView:View {
         Text("仅主动退出自己创建的队伍或助手加入的队伍。队长退出后由游戏决定队伍归属。").font(.caption)
     }
     @ViewBuilder var joining:some View {
-        Toggle("自己的普通首领全部冷却后加入自由队并跟随",isOn:options.join)
+        Toggle("等待本人首领刷新时加入自由队并跟随",isOn:options.join)
         TextField("同时间优先关键词（逗号分隔）",text:options.include)
         TextField("排除关键词（逗号分隔）",text:options.exclude)
         Toggle("必须命中优先关键词",isOn:options.requireWord)
@@ -139,7 +144,7 @@ struct PartySettingsView:View {
 extension PartySettings {
     func applying(_ patch:[String:Any]) throws -> Self {
         let ranges:[String:ClosedRange<Int>]=[
-            "threshold":1...10,"create":2...15,"posts":1...5,"postGap":30...300,
+            "threshold":0...10,"create":2...15,"posts":1...5,"postGap":30...300,
             "age":1...60,"members":1...4,"slots":1...4,"joinWait":3...30,"load":5...60,
             "gap":1...60,"failures":1...10,"rest":10...300,"minutes":1...60,"extra":15...120,
             "reserve":0...180,"pollution":0...3,"idleSeconds":15...300,"slowMinutes":1...10,
