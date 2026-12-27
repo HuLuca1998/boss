@@ -31,6 +31,11 @@ struct AssistStatus:Decodable {
     let popupHandlingVersion:Int?
     let popupSession:String?
     let popupDropped:Int?
+    struct EquipmentDrop:Codable {
+        let item:Int, name:String, count:Int, quality:Int, flash:Int, mode:String, at:Double
+        var isFlashOrange:Bool {quality == 5 && (flash == 1 || flash == 2)}
+    }
+    let equipmentDrops:[EquipmentDrop]?
     let popupEvents:[PopupRecord]?
     let packets:[PacketRecord]?
     let replacedEvents:[ReplacedEvent]

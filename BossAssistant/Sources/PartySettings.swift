@@ -56,6 +56,7 @@ struct PartySettingsView:View {
             Button("恢复默认"){model.partySettings=PartySettings()}.disabled(model.running)
         }.disabled(model.running)
         Text("开始自动攻略前选择模式。仅观察时不建队、不发招募、不加入或退出，原有个人攻略照常运行。停止攻略会保留队伍。").font(.caption).foregroundStyle(.secondary)
+        Text(model.flashSummary).font(.callout).monospacedDigit()
         if model.running {
             HStack {
                 Text(model.partyStatus).font(.callout)

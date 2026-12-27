@@ -365,6 +365,28 @@ import CoreGraphics
         recoveryPolicy.observe(token:token,now:time);saveRecoveryPolicy()
         log("检测到异地登录 · 60秒内第\(recoveryPolicy.hits.count)次",category:"账号保护",data:["错误码":"200104","来源":source,"时间窗口":"60秒","窗口内次数":String(recoveryPolicy.hits.count),"是否锁定":recoveryLocked ? "是" : "否"])
     }
+    @Published private(set) var flashSummary="等待掉落记录"
+    private var flashStart=Date()
+    private var flashCount=0, plainOrange=0, unknownDrops=0
+    private func recordEquipment(_ status:AssistStatus) {
+        guard running, !recoveryLocked, let drops=status.equipmentDrops else{return}
+        for drop in drops where drop.at >= flashStart.timeIntervalSince1970*1000 {
+            if var data=try? JSONEncoder().encode(drop) {
+                data.append(10)
+                appendLog(data,to:support.appendingPathComponent("EquipmentDrops.jsonl"))
+            }
+            if drop.isFlashOrange {
+                flashCount+=drop.count
+                let mode=drop.mode=="follow" ? "跟队" : drop.mode=="host" ? "带队" : "其他"
+                log("闪橙 · \(mode) · \(drop.name) × \(drop.count)",category:"攻略")
+            } else if drop.quality==5 && drop.flash==0 {plainOrange+=drop.count}
+            else if drop.quality<0 || (drop.quality==5 && !(0...2).contains(drop.flash)) {unknownDrops+=drop.count}
+        }
+        let seconds=Date().timeIntervalSince(flashStart)
+        let rate=seconds>=60 ? String(format:"%.2f 件/小时",Double(flashCount)*3600/seconds) : "满 1 分钟后估算"
+        let text="本轮闪橙 \(flashCount) 件 · \(rate) · 普通橙 \(plainOrange) 件 · 待确认 \(unknownDrops) 件"
+        if text != flashSummary {flashSummary=text}
+    }
     private func recordPopups(_ status:AssistStatus){
         popupRecordingActive=status.popupEvents != nil
         guard let session=status.popupSession,let events=status.popupEvents else{return}
@@ -394,6 +416,7 @@ import CoreGraphics
             guard connected,!working,connectionGeneration==connection else{return}
             let status=try JSONDecoder().decode(AssistStatus.self,from:data)
             recordPopups(status)
+            recordEquipment(status)
             popupHandlingAvailable=(status.popupHandlingVersion ?? 0)>=2
             let wasLocked=recoveryLocked
             for event in status.replacedEvents {
@@ -896,6 +919,7 @@ import CoreGraphics
     private func beginHunt(area:Int){
         guard !running,area>0 else{return}
         UserDefaults.standard.set(area,forKey:"continuousHuntArea")
+        flashStart=Date();flashCount=0;plainOrange=0;unknownDrops=0;flashSummary="等待掉落记录"
         partyManaged=false;partyExit=false;partyStatus="等待组队检查"
         generation+=1;let run=generation;continuity.start(area:area);huntPaused=false;huntArmed=false;stopPending=false;verified=0;currentTarget=nil
         startRestartSchedule()

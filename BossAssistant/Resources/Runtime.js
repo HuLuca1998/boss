@@ -533,6 +533,42 @@
     return popupRecorder.queue.slice(0,5);
   }
 
+  // Read the personal drop ticker only. The client reuses four display slots.
+  var previousDropSlots=new Map();
+  function equipmentDrops(){
+    var next=new Map(),items=[];
+    try{
+      var v=UIMgr.inst.GetView(1279);
+      if(v && Array.isArray(v.showList))v.showList.forEach(function(slot){
+        try{
+          var id=Number(slot.simpleIconItem.itemId);
+          if(!Number.isSafeInteger(id)||id<=0)return;
+          var label=String(slot.numTxt.text),key=id+':'+label;
+          next.set(slot,key);
+          if(previousDropSlots.get(slot)===key)return;
+          var cfg=gameConfig().inst.GetKey(configTable.item_common,id);
+          if(!cfg || cfg.item_type!=='equip')return;
+          var qty=/^[x×](\d+)$/.exec(label);
+          if(!qty || !(+qty[1]>0) || +qty[1]>9999)return;
+          var attr=cfg.outfit_attr && gameConfig().inst.GetKey(configTable.outfits_attr,cfg.outfit_attr);
+          var flash=cfg.shinny || (attr && attr.is_flash);
+          var mode='other';
+          if(typeof party!=='undefined' && party && party.active){
+            var a=party.active,tm=TeamModel.inst,t=tm.MyTeamInfo;
+            if(t && a.id===String(t.team_id) && a.leader===String(t.leader_id)){
+              if(a.host && tm.ImLeader)mode='host';
+              else if(!a.host && partySync(t))mode='follow';
+            }
+          }
+          items.push({item:id,name:String(slot.itemNameTxt.text||'').slice(0,60),count:+qty[1],
+            quality:Number.isInteger(cfg.quality)?cfg.quality:-1,
+            flash:Number.isInteger(flash)?flash:-1,mode:mode,at:Date.now()});
+        }catch(ignore){}
+      });
+      previousDropSlots=next;
+    }catch(ignore){}
+    return items;
+  }
   function assistStatus(){
     popupObserve();
     assistListen();assistScan();
@@ -1299,7 +1335,7 @@
     if(m.op==='setMagicStoneLoadout')return setMagicStoneLoadout(m);
     if(['exploreMap','exploreUI','exploreState','exploreRender','exploreClick','exploreFollow','exploreMove','exploreStop','exploreEvent','exploreTeleports','exploreTeleport','exploreInteract'].indexOf(m.op)>=0)return exploreDispatch(m);
     if(['targetMode','targetTick','targetSelect'].indexOf(m.op)>=0)return targetDispatch(m);
-    if(m.op==='assistStatus')return assistStatus();
+    if(m.op==='assistStatus')return Object.assign(assistStatus(),{equipmentDrops:equipmentDrops()});
     if(m.op==='assistRun')return assistRun(m);
     if(m.op==='keyboardMode') {
       cancelKeyboardSkill();escapeHeld=false;spaceHeld=false;actionHeld={};
