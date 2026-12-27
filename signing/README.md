@@ -1,6 +1,6 @@
 # 本地签名
 
-1.7.5 起仅使用本机登录钥匙串，见 [发布与更新](../docs/发布与更新.md)。以下内容及 legacy-release.yml.disabled 仅记录旧版流程，历史加密包不属于当前身份，不能用于本地更新。
+1.7.6 起使用本机登录钥匙串签名后上传 GitHub Releases，见 [发布与更新](../docs/发布与更新.md)。以下内容及 legacy-release.yml.disabled 仅记录旧版流程，历史加密包不属于当前身份，不能用于本地更新。
 
 # Actions 签名身份
 

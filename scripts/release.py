@@ -1,17 +1,16 @@
 #!/usr/bin/env python3
-"""Local signed release: build -> verify -> ZIP+SHA256 -> local catalog."""
+"""Local signed release: build -> verify -> ZIP+SHA256 -> verify extracted app -> publish GitHub Release."""
 import argparse
 import hashlib
 import os
 from pathlib import Path
 import re
-import shutil
 import subprocess
 import tempfile
 
 ROOT = Path(__file__).resolve().parents[1]
 APP = ROOT / "BossAssistant"
-CATALOG = Path.home() / "Library/Application Support/HeroBossAssistant/Releases"
+REPO = "HuLuca1998/boss"
 
 def run(*args, capture=False, env=None):
     return subprocess.run(args, cwd=ROOT, check=True, text=True,
@@ -50,9 +49,14 @@ def main():
     notes = notes.resolve()
     if not notes.is_file():
         raise SystemExit(f"缺少版本说明：{notes}")
-    destination = CATALOG / version
-    if not args.prepare_only and destination.exists():
-        raise SystemExit("本地已有正式包，不覆盖已有版本")
+    if not args.prepare_only:
+        if run("git", "branch", "--show-current", capture=True).strip() != "main":
+            raise SystemExit("请从 main 发布")
+        if run("gh", "repo", "view", "--json", "nameWithOwner", "--jq", ".nameWithOwner", capture=True).strip() != REPO:
+            raise SystemExit("仓库不匹配")
+        if run("git", "remote", "get-url", "--push", "origin", capture=True).strip() not in (
+                f"https://github.com/{REPO}.git",f"https://github.com/{REPO}",f"git@github.com:{REPO}.git"):
+            raise SystemExit("推送目标不匹配")
     output = APP / "build" / "release" / version
     if output.exists():
         raise SystemExit(f"构建目录已存在：{output}；检查旧产物后移走再试")
@@ -96,28 +100,25 @@ def main():
     checksum = archive.with_name(archive.name + ".sha256")
     checksum.write_text(f"{digest}  {archive.name}\n")
     print(f"已生成：{archive.name}\nSHA256：{digest}")
-    if args.prepare_only:
-        print("仅准备产物；未创建 tag、推送或发布")
-        return
-    CATALOG.mkdir(parents=True, exist_ok=True, mode=0o700)
-    with tempfile.TemporaryDirectory(dir=CATALOG, prefix=".staging-") as tmp:
-        staged = Path(tmp) / version
-        staged.mkdir(mode=0o700)
-        for src in [archive, checksum]:
-            shutil.copyfile(src, staged / src.name)
-        shutil.copyfile(notes, staged / "notes.md")
-        if hashlib.sha256((staged / archive.name).read_bytes()).hexdigest() != digest:
-            raise SystemExit("发布包复制校验失败")
+    with tempfile.TemporaryDirectory(prefix="verify-boss-release-") as tmp:
         unpacked = Path(tmp) / "unpacked"
-        run("/usr/bin/ditto", "-xk", str(staged / archive.name), str(unpacked))
+        run("/usr/bin/ditto", "-xk", str(archive), str(unpacked))
         installed = unpacked / "首领助手.app"
         run(str(bundle / "Contents/Helpers/BossAssistantUpdater"), "verify", str(installed), version)
         build = run("plutil", "-extract", "CFBundleVersion", "raw", str(installed / "Contents/Info.plist"), capture=True).strip()
         if build != (APP / "BUILD_NUMBER").read_text().strip():
             raise SystemExit("构建号不匹配")
-        staged.rename(destination)
-    run("git", "tag", "-a", tag, "-m", f"首领助手 {version} 本地正式版")
-    print(f"本地发布完成：{destination}")
+    if args.prepare_only:
+        print("仅验证，不创建标签或发布")
+        return
+    if run("git", "status", "--porcelain", capture=True).strip():
+        raise SystemExit("构建期间工作区发生变化，停止发布")
+    run("git", "tag", "-a", tag, "-m", f"首领助手 {version}")
+    run("git", "push", "origin", "HEAD:main", tag)
+    run("gh", "release", "create", tag, str(archive), str(checksum), "--repo", REPO,
+        "--draft", "--verify-tag", "--title", f"首领助手 {version}", "--notes-file", str(notes))
+    run("gh", "release", "edit", tag, "--repo", REPO, "--draft=false", "--latest")
+    print(f"发布完成：https://github.com/{REPO}/releases/tag/{tag}")
 
 if __name__ == "__main__":
     main()
