@@ -148,7 +148,7 @@ function partyProgress(a,s,rows,now){
   var gains=0;
   rows.forEach(function(b){
     var key=b.insId+'-'+b.pointId;
-    if(a.ready.has(key) && b.status==='cooldown'){gains++;a.lastKill=now;a.ready.delete(key);}
+    if(a.ready.has(key) && b.status==='cooldown'){gains++;a.motion=a.lastKill=now;a.ready.delete(key);}
     if(b.status==='ready')a.ready.add(key);
   });
   a.gains+=gains;
@@ -207,6 +207,13 @@ function partyTick(m){
     p.after=Time.GetServerTime();p.active=null;p.next=now+c.gap;p.doneAt=0;p.returnAt=now;p.baseline=partyBaseline();
     MapModel.inst.RequestBossReviveInfo(s.areaId);
     return result('已离队 · 刷新本人地图',true,'已确认离队');
+  }
+  // The same follower team may promote us when its leader leaves. This is
+  // distinct from a team we created or one the player joined manually.
+  if(t && a && !a.host && a.id===String(t.team_id) && t.team_setting &&
+     t.team_setting.instance_type===free && tm.ImLeader && String(t.leader_id)===role){
+    if(a.leaving)return result(now-a.leaving>10?'退队未确认 · 请检查队伍':'等待退队确认',true);
+    return leave('跟队时接任队长',c.doneBan,false);
   }
   if(t && (!a || a.id!==String(t.team_id) || a.leader!==String(t.leader_id) || a.host!==!!tm.ImLeader ||
     !t.team_setting || t.team_setting.instance_type!==free)){
