@@ -212,3 +212,52 @@ ads.push(ad(3),ad(2,1));tick();tick(3);assert.deepEqual(calls,['join:2']);
 reset();joined();assert.equal(tick().polling,false);team=null;area=11;assert.equal(tick().polling,false);
 area=10;view={};assert.equal(tick().polling,false);view=null;sync=true;assert.equal(tick().polling,false);
 console.log('PASS incomplete recruitment cache, next valid ad, recovered roster and resumed polling guards');
+tm.GetTeamInfoById=()=>null;
+// Personal refresh is a forecast, never an instruction to abandon a live team.
+reset();config.back=true;config.finish=true;config.firstFightSeconds=30;
+follow();map(2);ctx.party.active.home=now+2;
+tick(1);assert.match(tick(1).text,/等本队结束/);
+tick(10);assert.equal(calls.length,2);rows[0].status='cooldown';tick();
+assert.match(tick(3).event,/所选首领已冷却/);
+batch(16,8);step();step(5);step(4);assert.deepEqual(calls,['create']);
+step(1);assert.deepEqual(calls,['create','create']);
+console.log('PASS finish current team before own batch and retry timed-out hosting');
+let scene=1,holding=false;
+ctx.Scene={SceneType:{Wild:1,WildSync:5,Raid:4,HardRaid:6}};
+ctx.SceneMgr={inst:{GetCurSceneType:()=>scene}};
+ctx.CombatProcessMgr={inst:{IsHoldingRaid:()=>holding}};
+ctx.CombatMgr={inst:{GetBattleBySceneType:()=>({fighting:true,battleData:{world:{},CheckCurHeroCreated:()=>true}})}};
+ctx.CombatProcess_WildMgr={inst:{ReturnToWild:()=>calls.push('home')}};
+for(const state of ['holding','lineup','hard','normal']){
+ batch(16,8);holding=state==='holding';scene=state==='hard'?6:state==='normal'?4:1;
+ ctx.raidSession=state==='lineup'?{active:{}}:null;
+ assert.match(step().event,/暂停组队/);step(20);assert.deepEqual(calls,[]);
+ assert.throws(()=>debug('create'),/party_raid_busy/);
+ holding=false;scene=1;ctx.raidSession=null;
+ assert.match(step().event,/复核本人首领/);assert(!calls.length);
+ step(1);assert.deepEqual(calls,['create']);
+}
+batch(16,8);ctx.raidSession={role:'me',run:1,reviewParty:true};
+assert.match(step().event,/复核本人首领/);step(1);assert.deepEqual(calls,['create']);
+ctx.raidSession=null;
+reset();holding=true;ads.push(ad(2));tick();tick(4);assert(!calls.length);
+holding=false;tick();tick(1);tick(3);assert(!calls.length);
+ads.push(ad(9));tick();assert.deepEqual(calls,['join:9']);
+reset();rows[0].status='ready';tick();team={team_id:'mine',leader_id:'me',team_setting:{instance_type:0},agent_list:[{}]};
+created();tick();tick();filter(false);holding=true;tick();assert.deepEqual(calls,['create']);holding=false;
+console.log('PASS no hosting, recruiting or joining during held, starting or foreground raids, fresh check on completion');
+reset();follow();team.leader_id='me';const departure=tick();assert(departure.leaving);
+function probe(run=1){return ctx.partyReturnProbe({run});}
+scene=5;assert(!probe().waiting);team=null;sync=false;holding=true;
+assert(!probe(2).waiting);ctx.PlayerModel.inst.role.id='other';assert(!probe().waiting);ctx.PlayerModel.inst.role.id='me';
+assert(probe().waiting);now+=4;assert.equal(probe().elapsed,0);
+view={};assert(!probe().waiting);view=null;
+const savedSnapshot=ctx.snapshot;ctx.snapshot=()=>{throw Error('game_not_ready');};
+for(let i=0;i<=20;i++){
+ const result=probe();
+ assert.equal(result.restart,i===20);assert.equal(calls.filter(c=>c==='home').length,i>=5?1:0);now++;
+}
+assert(holding);scene=1;assert(!probe().waiting);ctx.snapshot=savedSnapshot;
+holding=false;assert.match(reconnect(departure.resume).event,/重连后已确认离队/);
+assert.equal(tick(1).joins,1);assert.equal(calls.at(-1),'create');
+console.log('PASS stale sync recovery without snapshot, scoped guards, one native return, bounded restart and personal recheck');

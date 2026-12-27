@@ -45,6 +45,37 @@ import CoreGraphics
     @Published var partyExit=false
     @Published var manualPartyHold=false
     private var partyResume:String?
+    private var partyLeaving=false
+    private var partyRecoveryPending=false
+    private var lastPartyRestart:TimeInterval = -.infinity
+    private struct PartyReturnReport:Decodable {
+        let waiting:Bool, elapsed:Int?, restart:Bool?, event:String?
+    }
+
+    // The old sync world may already have been destroyed. Probe membership
+    // independently of readSnapshot, which needs a live world and hero.
+    private func checkPartyReturn(run:Int)async -> Bool {
+        func permitted()->Bool {
+            isHunting(run) && partyManaged && partyLeaving && connected && !working &&
+            !recoveryLocked && !targetingEnabled && !selectionStopPending &&
+            continuity.canResume(now:ProcessInfo.processInfo.systemUptime)
+        }
+        guard permitted(),
+              let data=try? await bridge.request("partyReturnProbe",fields:["run":run]),
+              let report=try? JSONDecoder().decode(PartyReturnReport.self,from:data),
+              permitted(),report.waiting else{return false}
+        if let event=report.event,!event.isEmpty {log("自动组队 · "+event)}
+        message="已离队 · 等待本人地图恢复 \(report.elapsed ?? 0) 秒"
+        guard report.restart==true else{return true}
+        let now=ProcessInfo.processInfo.systemUptime
+        guard now-lastPartyRestart>=300 else{
+            message="本人地图仍未恢复 · \(Int(ceil(300-(now-lastPartyRestart)))) 秒后重试重启"
+            return true
+        }
+        lastPartyRestart=now
+        await restartGame(recoveringParty:run)
+        return true
+    }
 
     private func checkParty(_ current:Snapshot,area:Int,run:Int) async throws -> Bool {
         guard partySettings.enabled else{return false}
@@ -63,6 +94,7 @@ import CoreGraphics
         partyStatus="\(report.text) · 已跟队 \(report.joins) 次 / 冷却 \(report.kills) 个"
         if !report.event.isEmpty {log("自动组队 · "+report.event)}
         partyResume=report.resume
+        partyLeaving=report.leaving == true
         manualPartyHold=report.manual == true
         if report.polling == true && report.hold && !report.managed && !manualPartyHold &&
             current.areaId==area && current.party?.inTeam==false && !working && !recoveryLocked &&
@@ -891,6 +923,11 @@ import CoreGraphics
                 await pauseHunt(.account,text:"异地登录频繁 · 任务保留，保护1小时后重试登录")
                 await waitForRecovery();continue
             }
+            if await checkPartyReturn(run:run) {
+                try await Task.sleep(nanoseconds:700_000_000)
+                continue
+            }
+            try Task.checkCancellation()
             // During raid scene transitions a full wild snapshot may be unavailable.
             if try await checkRaid(area:area,run:run) {
                 try await Task.sleep(nanoseconds:800_000_000)
@@ -898,6 +935,14 @@ import CoreGraphics
             }
             try await readSnapshot();try Task.checkCancellation()
             guard isHunting(run),let current=snapshot else{throw CancellationError()}
+            if partyRecoveryPending,current.location?.kind=="wild",current.location?.ready==true,
+               current.isTeleporting != true,!working {
+                partyRecoveryPending=false
+                if current.party?.inTeam==false,!targetingEnabled,!recoveryLocked,!selectionStopPending,
+                   [.maintenance,.connection,.unavailable].contains(continuity.reason) {
+                    continuity.requestResume()
+                }
+            }
             if HuntLocationGate.partyLoading(current,managed:partyManaged) {
                 message="队伍切图中 · 等待同步"
                 try await Task.sleep(nanoseconds:500_000_000)
@@ -970,7 +1015,7 @@ import CoreGraphics
         guard !running,area>0 else{return}
         UserDefaults.standard.set(area,forKey:"continuousHuntArea")
         flashStart=Date();flashCount=0;plainOrange=0;unknownDrops=0;flashSummary="等待掉落记录"
-        manualPartyHold=false;partyResume=nil;partyManaged=false;partyExit=false;partyStatus="等待组队检查"
+        manualPartyHold=false;partyResume=nil;partyLeaving=false;partyRecoveryPending=false;partyManaged=false;partyExit=false;partyStatus="等待组队检查"
         nextRaidCheck=0;raidBusy=false
         generation+=1;let run=generation;continuity.start(area:area);huntPaused=false;huntArmed=false;stopPending=false;verified=0;currentTarget=nil
         startRestartSchedule()
@@ -1083,15 +1128,19 @@ import CoreGraphics
         do {try await injector.openGame();log("已请求打开游戏，等待连接")}
         catch {errorText="打开游戏失败：\(error.localizedDescription)"}
     }
-    func restartGame()async {
+    func restartGame(recoveringParty run:Int?=nil)async {
         guard !working else{return}
         working=true;scheduledRestartInProgress=true
         defer{working=false;scheduledRestartInProgress=false}
-        if running {await pauseHunt(.maintenance,text:"正在手动重启游戏，攻略任务保留")}
+        if running {await pauseHunt(.maintenance,text:run == nil ? "正在手动重启游戏，攻略任务保留" : "已空队但队长场景残留 20 秒 · 重启游戏恢复本人地图")}
+        if let run, !isHunting(run) || !partyLeaving || recoveryLocked || targetingEnabled || continuity.movementHeld {return}
         do {
             try await injector.restartGame()
             if running {restartSchedule.restarted(now:Date());saveRestartDeadline();restartRemaining=restartSchedule.remaining(now:Date())}
-            log("手动重启游戏完成，等待连接与角色恢复")
+            if let run,isHunting(run) {
+                partyRecoveryPending=true;partyLeaving=false
+                log("退队切图恢复 · 游戏已重启，等待核验本人地图")
+            } else if run == nil {log("手动重启游戏完成，等待连接与角色恢复")}
         } catch {errorText="重启游戏失败：\(error.localizedDescription)"}
     }
     private func startRestartSchedule(){
@@ -1132,7 +1181,7 @@ import CoreGraphics
         UserDefaults.standard.removeObject(forKey:"huntRestartDeadline")
         savedHuntArea=nil;UserDefaults.standard.removeObject(forKey:"continuousHuntArea")
         selectionStopPending=false;currentHuntBoss=nil
-        manualPartyHold=false;partyResume=nil;partyManaged=false;partyExit=false
+        manualPartyHold=false;partyResume=nil;partyLeaving=false;partyRecoveryPending=false;partyManaged=false;partyExit=false
         raidBusy=false;raidStatus="开启自动攻略后检查突袭"
         generation+=1;continuity.stop();huntPaused=false;huntArmed=false;huntTask?.cancel();huntTask=nil;currentTarget=nil
         if let activity=backgroundActivity {ProcessInfo.processInfo.endActivity(activity);backgroundActivity=nil}

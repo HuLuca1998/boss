@@ -1361,6 +1361,7 @@
     if(top.reason || assist.locked || targeting.locked || targeting.enabled || typingText() ||
        tm.MyTeamInfo || tm.IsInTeam || WildModel.inst.CheckIsWildSync() || CrossTeamModel.inst.CheckIsInCrossTeam() ||
        (party && (party.active || party.pending || party.returnHome)))return result(false);
+    if(!a && !state.holding && party && (party.baseline || party.hostRetry>Date.now()/1000))return result(false);
     if(!a){
       if(scene!==sc.Wild || v || !locationSnapshot().ready || CombatTPMgr.inst.GetIsTPing() ||
          WildIdleModel.inst.GetCurAreaId()!==m.area || !CampModel.inst.GetMyCampId() ||
@@ -1372,6 +1373,7 @@
       if(!kind)return result(false);
       var hard=kind==='hard',target=state[kind];
       suspendHunt();
+      p.reviewParty=true;
       a=p.active={kind:kind,hard:hard,phase:'lineup',start:now,id:target.id,
         name:(hard?'困难突袭':'普通突袭')+'第'+target.next+'关'};
       // Same native formation screens used by the trial portal.
@@ -1444,6 +1446,7 @@
     if(m.op==='raidStatus')return raidStatus();
     if(m.op==='raidTick')return raidTick(m);
     if(m.op==='partyStatus' || m.op==='partyAction')return partyDiagnostic(m);
+    if(m.op==='partyReturnProbe')return partyReturnProbe(m);
     if(m.op==='partyTick')return partyTick(m);
     if(m.op==='partyReset'){partyReset();return {reset:true};}
     if(m.op==='readMagicStones')return readMagicStones(m);

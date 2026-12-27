@@ -34,8 +34,8 @@ vm.runInNewContext(code,ctx);
 function tick(){now++;return ctx.raidTick({run:1,area:10})}
 assert(!tick().hold);limit=2480;hardLimit=83;
 ctx.TeamModel.inst.IsInTeam=true;tick();ctx.TeamModel.inst.IsInTeam=false;
-ctx.party={pending:{}};tick();ctx.party=null;view={};tick();view=null;assert(!calls.length);
-assert(tick().hold);tick();tick();view.args.content='purchase';tick();assert.deepEqual(calls,[1224,'start','hang']);
+ctx.party={pending:{}};tick();ctx.party={baseline:new Map()};tick();ctx.party={hostRetry:Date.now()/1000+60};tick();ctx.party=null;view={};tick();view=null;assert(!calls.length);
+assert(tick().hold);assert(ctx.raidSession.reviewParty);tick();tick();view.args.content='purchase';tick();assert.deepEqual(calls,[1224,'start','hang']);
 view.args.content='wild_adventure_45';tick();assert(tick().hold);assert(holding);
 full=false;tick();tick();tick();assert.equal(scene,6);tick();
 assert.deepEqual(calls,[1224,'start','hang','confirm',1340,'fill','start']);

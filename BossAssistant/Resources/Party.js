@@ -116,7 +116,17 @@ function partyFollowDialog(view){
     typeof a.confirmFun==='function' && typeof a.cancelFun==='function' && keyboardVisible(view.rightBtn) &&
     !view.rightBtn.disabled && keyboardVisible(view.leftBtn));
 }
+// The foreground can look like an ordinary wild map while normal raid
+// combat is running in the background. Check the game, even for manual raids.
+function partyRaidBusy(){
+  if(typeof raidSession!=='undefined' && raidSession && raidSession.active)return true;
+  if(typeof CombatProcessMgr!=='undefined' && CombatProcessMgr.inst.IsHoldingRaid())return true;
+  if(typeof SceneMgr==='undefined' || typeof Scene==='undefined')return false;
+  var scene=SceneMgr.inst.GetCurSceneType(),sc=Scene.SceneType;
+  return scene===sc.Raid || scene===sc.HardRaid;
+}
 function partyRecruit(p,a,c,now){
+  if(partyRaidBusy())return;
   var m=TeamModel.inst,t=m.MyTeamInfo,limit=m.GetMemberLimitByInstType(TeamDefine.FreeTeamInstType)[1];
   if(!c.publish || !c.host || a.sent>=c.posts || now<a.nextPost || t.agent_list.length+(t.npc_list||[]).length>=limit)return;
   var text=c.ad.trim();
@@ -166,6 +176,42 @@ function partyFresh(baseline,rows){
   var current=WildModel.inst.insId2WildReviveInfoMap;
   return !!current && rows.every(function(b){return current.has(b.insId) && current.get(b.insId)!==baseline.get(b.insId);});
 }
+// This probe must work even when snapshot() throws game_not_ready. Only the
+// current hunt may repair its own abandoned sync scene after a leave request.
+function partyReturnProbe(m){
+  var p=party,a=p && p.active,tm=TeamModel.inst,now=Date.now()/1000;
+  var top=keyboardTopView(),sc=Scene.SceneType;
+  if(!a || !a.leaving || p.run!==m.run || p.role!==String(PlayerModel.inst.role.id) ||
+     tm.MyTeamInfo || tm.IsInTeam!==false || p.pending ||
+     SceneMgr.inst.GetCurSceneType()!==sc.WildSync || CrossTeamModel.inst.CheckIsInCrossTeam() ||
+     top.reason || top.view || typingText() || assist.locked || targeting.locked || targeting.enabled){
+    if(a)a.orphanSince=null;
+    return {waiting:false};
+  }
+  // Do not infer membership from a missing world/hero. Require repeated
+  // positive observations of an empty team and a stranded sync scene.
+  if(!a.orphanSince || now-a.probeAt>3 || now<a.probeAt)a.orphanSince=now;
+  a.probeAt=now;
+  var elapsed=Math.floor(now-a.orphanSince),event='';
+  if(elapsed>=5 && !a.orphanLogged){
+    a.orphanLogged=true;
+    event='空队仍在队长场景 · '+(partyRaidBusy()?'突袭中':'无突袭');
+  }
+  if(elapsed>=5 && !a.returnAttempt && !WildModel.inst.CheckIsWildSync()){
+    var own=CombatMgr.inst.GetBattleBySceneType(sc.Wild);
+    if(own && own.fighting && own.battleData && own.battleData.world &&
+       typeof own.battleData.CheckCurHeroCreated==='function' && own.battleData.CheckCurHeroCreated() &&
+       typeof CombatProcess_WildMgr!=='undefined' &&
+       typeof CombatProcess_WildMgr.inst.ReturnToWild==='function'){
+      a.returnAttempt=true;
+      try{
+        CombatProcess_WildMgr.inst.ReturnToWild();
+        event+=(event?' · ':'')+'请求返回本人地图';
+      }catch(_){event='返回本人地图未成功 · 等待重新核验';}
+    }
+  }
+  return {waiting:true,elapsed:elapsed,event:event,restart:elapsed>=20 && !event};
+}
 function partyTick(m){
   var c=m.config,now=Date.now()/1000,tm=TeamModel.inst,t=tm.MyTeamInfo,role=String(PlayerModel.inst.role.id);
   if(!party || party.role!==role || party.run!==m.run)partySession(role).run=m.run;
@@ -178,7 +224,7 @@ function partyTick(m){
       nextPost:active.nextPost,transfer:active.transfer,leaving:active.leaving,
       joins:p.joins,kills:p.kills}):null;
     return {text:text,hold:!!hold,managed:!!active || !!p.returnHome,event:event||'',joins:p.joins,kills:p.kills,
-      polling:polling,manual:!!t && !active && !p.pending && !c.observe,resume:resume};
+      leaving:!!(active && active.leaving),polling:polling,manual:!!t && !active && !p.pending && !c.observe,resume:resume};
   }
   // A join may disappear before the first team snapshot. The native dialog
   // can outlive membership and then block every later create/join.
@@ -203,6 +249,16 @@ function partyTick(m){
   if(!p.checkedResume && !a && !q && m.resume){
     var saved=null;
     try{saved=JSON.parse(m.resume);}catch(ignore){}
+    // A restart can finish an already requested departure. Check the
+    // personal cooldowns before allowing any new join or raid.
+    if(saved && saved.leaving && saved.role===role && saved.run===m.run && saved.area===m.area &&
+       !t && !tm.IsInTeam && !WildModel.inst.CheckIsWildSync()){
+      p.checkedResume=true;p.joins=saved.joins;p.kills=saved.kills;
+      p.after=Time.GetServerTime();p.next=now+c.gap;p.returnAt=now;p.baseline=partyBaseline();
+      if(!here && !saved.host && saved.clicked)p.returnHome={start:now,next:now,attempts:0};
+      else MapModel.inst.RequestBossReviveInfo(m.area);
+      return result('重连后复核本人冷却',true,'重连后已确认离队 · 刷新本人地图');
+    }
     if(saved && saved.role===role && saved.run===m.run && saved.area===m.area &&
        t && saved.id===String(t.team_id) && t.team_setting && t.team_setting.instance_type===free){
       a=p.active=Object.assign(saved,{events:new Map(),ready:new Set(),motion:now,lastKill:now,lost:now});
@@ -219,7 +275,7 @@ function partyTick(m){
       if(now>q.deadline || !t.team_setting || t.team_setting.instance_type!==free ||
         (q.host ? q.created!==String(t.team_id) : String(t.team_id)!==q.id))
         return result('队伍变更 · 保留手动队伍',true);
-      p.failures=0;
+      p.failures=0;p.hostFailures=0;p.hostRetry=0;
       a=p.active={id:String(t.team_id),leader:q.host?role:q.leader,host:q.host,start:now,motion:now,lastKill:now,
         events:new Map(),ready:new Set(),gains:0,sent:0,nextPost:0,note:'',home:q.home};
       if(!a.host){p.joins++;partyWatch(p);}
@@ -228,7 +284,12 @@ function partyTick(m){
     }
     if(now<q.deadline)return result(q.host?'等待建队确认':'等待入队确认',true);
     p.pending=null;
-    if(q.host)p.skipHost=true;
+    if(q.host){
+      p.hostFailures=(p.hostFailures||0)+1;
+      var delay=Math.min(60,5*Math.pow(2,Math.min(4,p.hostFailures-1)));
+      p.hostRetry=now+delay;
+      return result('建队未确认 · 等待重试',true,'建队未确认 · '+delay+' 秒后复核开队');
+    }
     else {p.after=Time.GetServerTime();p.bans.set('t'+q.id,now+c.failedBan*60);p.failures++;p.next=now+(p.failures>=c.failures?c.rest:c.gap);}
     return result('组队未确认 · 重新检查',true,'组队未确认');
   }
@@ -269,7 +330,7 @@ function partyTick(m){
     }catch(e){return result('等待原生传送可用 · '+e.message,true);}
   }
   if(a && !t){
-    if(WildModel.inst.CheckIsWildSync())return result('等待返回本人地图',true);
+    if(tm.IsInTeam || WildModel.inst.CheckIsWildSync() || (typeof Scene!=='undefined' && s.location.sceneType===Scene.SceneType.WildSync))return result('等待返回本人地图',true);
     if(p.unwatch){p.unwatch();p.unwatch=null;}
     p.after=Time.GetServerTime();p.active=null;p.next=now+c.gap;p.doneAt=0;p.returnAt=now;p.baseline=partyBaseline();
     if(!here && !a.host && a.clicked){
@@ -364,7 +425,7 @@ function partyTick(m){
     if(limit && gapLeft<=0)
       return leave((a.gains?'首领间隔 ':a.fight?'战斗停滞 ':'入队 ')+limit+' 秒未开打',c.idleBan,true);
     var waitingText=fighting?'首领战斗中':(a.gains?'等待下一只 ':'等待开打 ')+gapLeft+'秒';
-    if(c.back && a.home && now>=a.home && !fighting)return leave('本人首领预计刷新',c.doneBan,false);
+    if(a.home && now>=a.home)waitingText+=' · 本人预计可打，等本队结束';
     if(c.idle && now-a.motion>=c.idleSeconds)return leave('队长停滞',c.idleBan,true);
     if(c.slow && now-a.lastKill>=c.slowMinutes*60)return leave('长时间无首领冷却',c.idleBan,true);
     if(!done)a.finished=0;
@@ -375,6 +436,19 @@ function partyTick(m){
   }
   if(!here || (!t && WildModel.inst.CheckIsWildSync()))return result('等待本人区域',true);
   polling=!t && !view && !tm.IsInTeam;
+  if(!a && !t && partyRaidBusy()){
+    var first=!p.raidWait;
+    p.raidWait=true;p.doneAt=0;
+    return result('突袭进行中 · 暂停组队',true,first?'突袭进行中 · 暂停组队':'');
+  }
+  // Foreground raids hold the hunt loop, so it may not have ticked at all.
+  var raid=typeof raidSession!=='undefined' && raidSession;
+  if(!a && !t && (p.raidWait || (raid && raid.run===m.run && raid.role===role && raid.reviewParty))){
+    if(raid)raid.reviewParty=false;
+    p.raidWait=false;p.after=Time.GetServerTime();p.returnAt=now;p.baseline=partyBaseline();
+    MapModel.inst.RequestBossReviveInfo(s.areaId);
+    return result('突袭结束 · 复核本人首领',true,'突袭结束 · 复核本人首领');
+  }
   if(p.baseline){
     if(!partyFresh(p.baseline,normal)){
       if(now-p.returnAt>=6){p.returnAt=now;MapModel.inst.RequestBossReviveInfo(s.areaId);}
@@ -405,8 +479,10 @@ function partyTick(m){
       }
       return result('带队中 · '+(a.note||'自由队'),false,a.sent>sentBefore?a.note+' · 可打 '+ready.length+' 个':'');
     }
-    if(batch && c.host && !p.skipHost && (view || tm.CheckIsForbidTeamOpt()))return result('等待允许创建自由队',true);
-    if(c.host && !p.skipHost && ready.length>=need && !view && !tm.CheckIsForbidTeamOpt()){
+    if(c.host && ready.length>=need && now<p.hostRetry)
+      return result('本人可打 '+ready.length+'/'+eligible.length+' · '+Math.ceil(p.hostRetry-now)+' 秒后重试建队',true);
+    if(c.host && ready.length>=need && (view || tm.IsInTeam || tm.CheckIsForbidTeamOpt()))return result('等待允许创建自由队',true);
+    if(c.host && ready.length>=need){
       if(!p.listen){
         p.createdHandler=function(){
           if(party===p && p.pending && p.pending.host && tm.MyTeamInfo)p.pending.created=String(tm.MyTeamInfo.team_id);
@@ -417,7 +493,7 @@ function partyTick(m){
       var setting=Object.assign({},tm.defaultTeamSetting,{need_apply:false,instance_type:free});
       p.pending={host:true,deadline:now+c.create};
       TeamControl.inst.team_create_team_c2s(setting,false,false);
-      return result('创建自由队',true);
+      return result('创建自由队',true,'本人可打 '+ready.length+'/'+eligible.length+' · 达到 '+need+' 个 · 请求建队');
     }
     if(batch)p.soloBatch=true;
     return result('个人攻略',false);
@@ -425,7 +501,7 @@ function partyTick(m){
   if(batch && !ready.length && rows.length && rows.every(function(b){return b.status==='cooldown';}))done=true;
   if(!done && !waiting){p.doneAt=0;return result('等待确认冷却',batch);}
   p.soloBatch=false;
-  p.skipHost=false;
+  p.hostFailures=0;p.hostRetry=0;
   if(!p.doneAt){p.doneAt=now;p.check=partyBaseline();MapModel.inst.RequestBossReviveInfo(s.areaId);return result('复核个人冷却',true);}
   if(now-p.doneAt<3)return result('复核个人冷却',true);
   if(!partyFresh(p.check,normal)){
@@ -465,10 +541,12 @@ function partyDiagnostic(m){
     var active=party && party.active;
     return Object.assign(info,{teamId:id,leaderId:leader,synced:!!(t && partySync(t)),
       blockedBy:view?(view.viewName||'modal'):null,followDialog:partyFollowDialog(view),debugOwned:owned,managed:!!(active && active.id===id),
+      raidBusy:partyRaidBusy(),returnPending:!!(active && active.leaving && !t),leaveAge:active && active.leaving?Math.floor(now-active.leaving):null,
       observedEvents:active?active.events.size:0,teamCooldowns:active?active.gains:0,
       candidate:candidate?{teamId:candidate.id,leaderId:candidate.leader,age:candidate.age,
         members:candidate.count,capacity:candidate.cap,preferred:candidate.preferred}:null});
   }
+  if(m.action!=='leave' && partyRaidBusy())throw Error('party_raid_busy');
   var loc=locationSnapshot();
   if(!info.compatible || !loc.ready || loc.kind!=='wild' || CombatTPMgr.inst.GetIsTPing() ||
     assist.locked || targeting.locked || targeting.enabled || typingText() || CrossTeamModel.inst.CheckIsInCrossTeam() ||
@@ -502,7 +580,7 @@ function partyDiagnostic(m){
         BadWordFilter.CheckOrFilterWords(c.ad,function(blocked){
           if(expired)return;
           expired=true;
-          if(blocked || d!==partyDebug || d.left || assist.locked || targeting.locked || !tm.ImLeader ||
+          if(blocked || partyRaidBusy() || d!==partyDebug || d.left || assist.locked || targeting.locked || !tm.ImLeader ||
             tm.MyTeamInfo!==t || String(t.team_id)!==id || t.team_setting.instance_type!==TeamDefine.FreeTeamInstType ||
             tm.CheckIsForbidTeamOpt() || keyboardTopView().view)return reject(Error('party_recruit_cancelled'));
           t.team_setting.recruit={msg:c.ad,need_ai:false};

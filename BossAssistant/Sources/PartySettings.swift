@@ -6,7 +6,7 @@ struct PartySettings: Codable, Equatable {
     var ad="装备", include="装备", exclude=""
     var age=15, members=1, slots=1, joinWait=8, load=15, gap=5, failures=3, rest=60
     var verifiedOnly=false, requireWord=false, rank=true
-    var minutes=10, grace=false, extra=45, reserve=30, back=true
+    var minutes=10, grace=false, extra=45, reserve=30
     var pollution=1, strict=false, unknown=true, finish=true
     var firstFightSeconds=30, nextFightSeconds=30
     var idle=false, idleSeconds=30, slow=false, slowMinutes=3
@@ -31,7 +31,7 @@ struct PartySettings: Codable, Equatable {
 }
 
 struct PartyReport: Decodable {
-    let resume:String?, manual:Bool?, polling:Bool?
+    let resume:String?, manual:Bool?, polling:Bool?, leaving:Bool?
     let text:String, hold:Bool, managed:Bool, event:String, joins:Int, kills:Int
 }
 
@@ -135,7 +135,7 @@ struct PartySettingsView:View {
         Toggle("长时间无所选普通首领进入冷却时退出",isOn:options.slow)
         if model.partySettings.slow {number("无进展时间",options.slowMinutes,1...10,"分钟")}
         Toggle("所选普通首领全部冷却时退出",isOn:options.finish)
-        Toggle("本人首领预计刷新，当前首领战结束后返回",isOn:options.back)
+        Text("本人首领预计刷新时继续跟队。离队后复核本人地图，再决定是否开队。").font(.caption)
     }
     @ViewBuilder var limits:some View {
         number("换队间隔",options.gap,1...60)
