@@ -90,3 +90,23 @@ batch(16,7);ads.push(ad(2));step();assert(step(3).hold);assert.deepEqual(calls,[
 batch(16,8);rows[8].status='unknown';assert(step().hold);assert.deepEqual(calls,[]);
 batch(16,8);config.host=false;assert.equal(step().hold,false);rows[0].status='cooldown';assert.equal(step().hold,false);
 console.log('PASS half-ready batch, odd counts, excluded bosses, full sweep, countdown, reserve, stale status');
+for(const limit of [30,40,60]){
+ reset();config.firstFightSeconds=limit;follow();map(2);
+ const old=ctx.locationSnapshot;
+ ctx.locationSnapshot=()=>({...old(),heroPos:{x:now*5,z:1}});
+ assert.match(tick(limit-1).text,/等待开打/);
+ assert.match(tick(1).event,/未开打/);
+ tick();assert.equal(calls.filter(x=>x==='leave').length,1);
+ ctx.locationSnapshot=old;
+}
+reset();config.firstFightSeconds=40;follow();map(2);tick(5);
+rows[0].status='cooldown';tick(35);assert.equal(calls.length,2);
+for(const cfgId of [7,99]){
+ reset();config.firstFightSeconds=40;follow();map(2);
+ ctx.targetContext=()=>({});let hp=100;
+ ctx.targetRows=()=>[{eid:1,cfgId,hp}];
+ tick(39);hp=80;tick(1);
+ assert.equal(calls.includes('leave'),cfgId!==7);
+ ctx.targetContext=()=>null;
+}
+console.log('PASS first-fight timeout 30/40/60, movement, boss damage, non-boss damage, cooldown at deadline');

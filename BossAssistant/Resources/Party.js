@@ -254,13 +254,17 @@ function partyTick(m){
       return result('等待首领状态',true);
     }
     p.kills+=partyProgress(a,s,normal,now);
+    // Count time from confirmed membership. Movement and map reloads do not restart it.
+    var opening=c.firstFightSeconds && !a.gains && !a.fight;
+    if(opening && elapsed>=c.firstFightSeconds)
+      return leave('入队 '+c.firstFightSeconds+' 秒未开打',c.idleBan,true);
     if(c.back && a.home && now>=a.home && !fighting)return leave('本人首领预计刷新',c.doneBan,false);
     if(c.idle && now-a.motion>=c.idleSeconds)return leave('队长停滞',c.idleBan,true);
     if(c.slow && now-a.lastKill>=c.slowMinutes*60)return leave('长时间无首领冷却',c.idleBan,true);
     if(!done)a.finished=0;
     else if(!a.finished){a.finished=now;a.check=partyBaseline();MapModel.inst.RequestBossReviveInfo(s.areaId);}
     else if(c.finish && now-a.finished>=3 && partyFresh(a.check,normal))return leave('所选首领已冷却',c.doneBan,false);
-    return result('跟随中 · '+(pollution==='unknown'?'污染待核验':pollution==='clean'?'无污染':'忽略污染')+
+    return result('跟随中 · '+(opening?'等待开打 '+Math.ceil(c.firstFightSeconds-elapsed)+'秒 · ':'')+(pollution==='unknown'?'污染待核验':pollution==='clean'?'无污染':'忽略污染')+
       ' · 本队冷却 '+a.gains+' · 剩余 '+Math.floor(Math.max(0,remaining)/60)+'分'+Math.max(0,remaining)%60+'秒',true);
   }
   if(!here || (!t && WildModel.inst.CheckIsWildSync()))return result('等待本人区域',true);
@@ -287,11 +291,12 @@ function partyTick(m){
   if(ready.length && !waiting){
     p.doneAt=0;
     if(a){
+      var sentBefore=a.sent;
       if(!view && !tm.CheckIsForbidTeamOpt()){
         if(ready.length>=need)partyRecruit(p,a,c,now);
         if(a.checking && !a.checked && a.note==='检查招募文案' && now-a.start<3)return result(a.note,true);
       }
-      return result('带队中 · '+(a.note||'自由队'),false);
+      return result('带队中 · '+(a.note||'自由队'),false,a.sent>sentBefore?a.note+' · 可打 '+ready.length+' 个':'');
     }
     if(batch && c.host && !p.skipHost && (view || tm.CheckIsForbidTeamOpt()))return result('等待允许创建自由队',true);
     if(c.host && !p.skipHost && ready.length>=need && !view && !tm.CheckIsForbidTeamOpt()){
