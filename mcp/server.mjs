@@ -11,6 +11,7 @@ export function createServer(game=new GameClient()){
   function register(name,description,inputSchema,op,readOnly=true){
     server.registerTool(name,{description,inputSchema,annotations:{readOnlyHint:readOnly,destructiveHint:false,idempotentHint:readOnly,openWorldHint:false}},safe(async fields=>result(await game.request(op,fields))));
   }
+  register('game_raid_status','Read live normal and hard raid next stages, daily caps, eligibility, background and controller state.',{},'raidStatus');
   register('game_party_status','Read team IDs, leader sync, follow prompt, controller ownership, map observations and newest eligible free recruitment. No joining or sending.',{},'partyStatus');
   register('game_party_settings','Read current automatic party options, including minutes and ad age.',{},'partySettings');
   register('game_party_configure','Patch saved automatic party options while hunting is stopped. Read game_party_settings first. Enabling active hosting allows publishing the configured recruitment to the recruitment channel.',{patch:z.record(z.string(),z.union([z.string(),z.boolean(),z.number().int()]))},'partyConfigure',false);

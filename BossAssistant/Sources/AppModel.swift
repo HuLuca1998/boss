@@ -8,6 +8,38 @@ import CoreGraphics
     @Published var partySettings=PartySettings.saved() {
         didSet {UserDefaults.standard.set(try? JSONEncoder().encode(partySettings),forKey:"partySettings1")}
     }
+    @Published var autoRaid=UserDefaults.standard.object(forKey:"autoRaid") as? Bool ?? true {
+        didSet {UserDefaults.standard.set(autoRaid,forKey:"autoRaid")}
+    }
+    @Published var raidStatus="开启自动攻略后检查突袭"
+    private var raidBusy=false
+    private var nextRaidCheck:TimeInterval=0
+    private struct RaidReport:Decodable {let hold:Bool,text:String,event:String}
+    private func checkRaid(area:Int,run:Int)async throws -> Bool {
+        let now=ProcessInfo.processInfo.systemUptime
+        guard autoRaid,!partyManaged,connected,!working,!recoveryLocked,!selectionStopPending,
+              !targetingEnabled,continuity.canResume(now:now),now>=nextRaidCheck else{return false}
+        do {
+            let data=try await bridge.request("raidTick",fields:["run":run,"area":area])
+            guard isHunting(run) else{throw CancellationError()}
+            let report=try JSONDecoder().decode(RaidReport.self,from:data)
+            if !report.event.isEmpty {log("自动突袭 · "+report.event)}
+            raidBusy=report.hold
+            raidStatus=report.text
+            nextRaidCheck=report.hold ? 0 : now+5
+            if report.hold {
+                currentTarget=nil;currentHuntBoss=nil;huntArmed=false
+                message=report.text;partyStatus="自动突袭中 · 完成后继续首领巡检"
+            }
+            return report.hold
+        } catch {
+            guard isHunting(run) else{throw CancellationError()}
+            raidBusy=false;nextRaidCheck=now+30
+            raidStatus="突袭检查暂不可用，30 秒后重试"
+            log("自动突袭 · "+error.localizedDescription)
+            return false
+        }
+    }
     @Published var partyStatus="等待组队检查"
     @Published var partyManaged=false
     @Published var partyExit=false
@@ -244,6 +276,7 @@ import CoreGraphics
         }
         bridge.onChange={ [weak self] state in
             guard let self else{return};self.connected=state
+            self.nextRaidCheck=0;self.raidBusy=false
             self.connectionGeneration+=1
             let connection=self.connectionGeneration
             if state {
@@ -858,6 +891,11 @@ import CoreGraphics
                 await pauseHunt(.account,text:"异地登录频繁 · 任务保留，保护1小时后重试登录")
                 await waitForRecovery();continue
             }
+            // During raid scene transitions a full wild snapshot may be unavailable.
+            if try await checkRaid(area:area,run:run) {
+                try await Task.sleep(nanoseconds:800_000_000)
+                continue
+            }
             try await readSnapshot();try Task.checkCancellation()
             guard isHunting(run),let current=snapshot else{throw CancellationError()}
             if HuntLocationGate.partyLoading(current,managed:partyManaged) {
@@ -933,6 +971,7 @@ import CoreGraphics
         UserDefaults.standard.set(area,forKey:"continuousHuntArea")
         flashStart=Date();flashCount=0;plainOrange=0;unknownDrops=0;flashSummary="等待掉落记录"
         manualPartyHold=false;partyResume=nil;partyManaged=false;partyExit=false;partyStatus="等待组队检查"
+        nextRaidCheck=0;raidBusy=false
         generation+=1;let run=generation;continuity.start(area:area);huntPaused=false;huntArmed=false;stopPending=false;verified=0;currentTarget=nil
         startRestartSchedule()
         startBackgroundActivity()
@@ -1065,7 +1104,7 @@ import CoreGraphics
             while !Task.isCancelled {
                 guard let self,self.running else{return}
                 self.restartRemaining=self.restartSchedule.remaining(now:Date())
-                if self.restartRemaining==0 && !self.partyManaged && !self.working && !self.recoveryLocked && !self.targetingEnabled && !self.continuity.movementHeld {
+                if self.restartRemaining==0 && !self.raidBusy && !self.partyManaged && !self.working && !self.recoveryLocked && !self.targetingEnabled && !self.continuity.movementHeld {
                     self.working=true;self.scheduledRestartInProgress=true
                     await self.pauseHunt(.maintenance,text:"定时重启已到时，正在重启游戏；任务保留")
                     // Stop may have been pressed while suspendHunt was awaiting its reply.
@@ -1094,6 +1133,7 @@ import CoreGraphics
         savedHuntArea=nil;UserDefaults.standard.removeObject(forKey:"continuousHuntArea")
         selectionStopPending=false;currentHuntBoss=nil
         manualPartyHold=false;partyResume=nil;partyManaged=false;partyExit=false
+        raidBusy=false;raidStatus="开启自动攻略后检查突袭"
         generation+=1;continuity.stop();huntPaused=false;huntArmed=false;huntTask?.cancel();huntTask=nil;currentTarget=nil
         if let activity=backgroundActivity {ProcessInfo.processInfo.endActivity(activity);backgroundActivity=nil}
         if connected {

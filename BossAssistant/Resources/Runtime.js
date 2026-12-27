@@ -1325,8 +1325,124 @@
         slots:now.slots.map(function(s){return {slotId:s.slotId,item:s.stoneItem ? magicStoneItem(s.stoneItem) : null};})};
     }).finally(function(){magicSavePending=false;});
   }
+  // Raid automation. No persistent "done" flag: restarting the game loses background combat.
+  var raidSession=null;
+  function raidStatus(){
+    var w=WildModel.inst,idle=WildIdleModel.inst;
+    function progress(hard){
+      var cfg=hard?w.GetNextHardRaidInstanceCfg():w.GetNextRaidInstanceCfg();
+      var limit=idle.GetTodayMaxOpenLevel(hard),next=cfg && cfg.inst;
+      var finished=hard ? w.hardRaidAdventureId && cfg && w.hardRaidAdventureId>=cfg.id :
+        w.GetRaidIsLastInstance(w.GetCurRaidInstanceId());
+      var eligible=!!(cfg && next>0 && limit>=next && !finished &&
+        !(hard?w.NextHardRaidIsLock(cfg.id):w.NextRaidIsLock(cfg.id)));
+      return {next:next||null,limit:limit||null,eligible:eligible,id:cfg && cfg.id};
+    }
+    return {normal:progress(false),hard:progress(true),holding:!!CombatProcessMgr.inst.IsHoldingRaid(),
+      scene:SceneMgr.inst.GetCurSceneType(),phase:raidSession && raidSession.active?raidSession.active.phase:'idle'};
+  }
+  function raidTick(m){
+    var now=Time.GetServerTime(),role=String(PlayerModel.inst.role.id);
+    // Server reset at 05:00 China time. Always re-read game locks and limits, including after reconnect.
+    var day=Math.floor((now+3*3600)/86400);
+    if(!raidSession || raidSession.role!==role || raidSession.run!==m.run)
+      raidSession={role:role,run:m.run,day:day,retry:{}};
+    var p=raidSession,a=p.active;
+    if(p.day!==day){p.day=day;p.retry={};}
+    var state=raidStatus(),scene=state.scene,ui=UIMgr.inst,sc=Scene.SceneType;
+    function label(x){return (x.next||'?')+'/'+(x.limit||'?');}
+    var summary='普通下一关 '+label(state.normal)+(state.holding?' · 挂起中':'')+' · 困难下一关 '+label(state.hard);
+    function result(hold,text,event){return {hold:hold,text:text||summary,event:event||''};}
+    function finish(reason,delay){
+      p.retry[a.kind]={id:a.id,until:now+delay};p.active=null;
+      return result(!!(delay<60 && (state.hard.eligible || (!state.holding && state.normal.eligible))),summary,reason);
+    }
+    var top=keyboardTopView(),v=top.view,tm=TeamModel.inst;
+    if(top.reason || assist.locked || targeting.locked || targeting.enabled || typingText() ||
+       tm.MyTeamInfo || tm.IsInTeam || WildModel.inst.CheckIsWildSync() || CrossTeamModel.inst.CheckIsInCrossTeam() ||
+       (party && (party.active || party.pending || party.returnHome)))return result(false);
+    if(!a){
+      if(scene!==sc.Wild || v || !locationSnapshot().ready || CombatTPMgr.inst.GetIsTPing() ||
+         WildIdleModel.inst.GetCurAreaId()!==m.area || !CampModel.inst.GetMyCampId() ||
+         !now || !role || role==='undefined')return result(false);
+      var kind=['normal','hard'].find(function(k){
+        var r=p.retry[k],x=state[k];
+        return x.eligible && (k!=='normal'||!state.holding) && (!r || r.id!==x.id || now>=r.until);
+      });
+      if(!kind)return result(false);
+      var hard=kind==='hard',target=state[kind];
+      suspendHunt();
+      a=p.active={kind:kind,hard:hard,phase:'lineup',start:now,id:target.id,
+        name:(hard?'困难突袭':'普通突袭')+'第'+target.next+'关'};
+      // Same native formation screens used by the trial portal.
+      if(hard)ui.OpenView(1340,{autoEnter:false,fromNextLevel:false});
+      else ui.OpenView(1224,true);
+      return result(true,a.name+' · 等待阵容',a.name+' · 打开阵容');
+    }
+    var name=a.name,elapsed=now-a.start;
+    if(a.phase==='lineup'){
+      var view=ui.GetView(a.hard?1340:1224);
+      if(elapsed>20)return finish(name+' · 阵容未就绪，稍后重试',300);
+      if(!view || view!==v || !keyboardVisible(view.gameObject))return result(true,name+' · 等待阵容');
+      if(scene!==sc.Wild || WildIdleModel.inst.GetCurAreaId()!==m.area ||
+         !state[a.kind].eligible || state[a.kind].id!==a.id || (!a.hard && state.holding) ||
+         (a.hard ? !(view instanceof HardRaidPartnerLineUpView) || view.autoEnter || view.fromNextLevel :
+          !(view instanceof RaidPartnerLineUpView) || !view.isNormalRaid || view.isEditorMode))
+        return finish(name+' · 场景或阵容变化',60);
+      if(a.view && a.view!==view)return finish(name+' · 阵容窗口变化',300);
+      a.view=view;
+      if(!view.isLineUpInfoPrepared || !view.isAgentInfoPrepared || view.isPreparingLineUp)
+        return result(true,name+' · 等待成员数据');
+      if(PartnerModel.inst.IsHasCanLineUpMember()){
+        // This button switches to "remove all" when full. Never click twice.
+        if(!a.filled && keyboardVisible(view.quickLineUpBtn) && !view.quickLineUpBtn.disabled &&
+           keyboardVisible(view.quickLineUpBlueImg) && !keyboardVisible(view.quickLineUpRedImg)){
+          a.filled=true;view.OnquickLineUpBtnClick();
+          return result(true,name+' · 一键上阵',name+' · 一键上阵');
+        }
+        return result(true,name+' · 等待上阵完成');
+      }
+      if(!keyboardVisible(view.enterBtn) || view.enterBtn.disabled || !(PartnerModel.inst.GetUpNum()>0))
+        return result(true,name+' · 核对阵容');
+      a.phase='starting';a.entered=now;view.OnenterBtnClick();
+      return result(true,name+' · 等待战斗',name+' · 请求挑战');
+    }
+    if(!a.hard && state.holding){
+      if(scene===sc.Wild && locationSnapshot().ready)return finish(name+' · 已确认挂起',15);
+      if(elapsed<90)return result(true,name+' · 等待返回野外');
+    }
+    if(scene===(a.hard?sc.HardRaid:sc.Raid)){
+      a.battle=true;
+      if(!a.hard && elapsed<100 && !a.confirmed){
+        var fight=ui.GetView(1170),sub=fight && fight.mainMenuSubView && fight.mainMenuSubView.mainRaidBtnSubView;
+        var battle=CombatMgr.inst.GetBattleBySceneType(sc.Raid);
+        if(a.prompt && v && v===ui.GetView(1004) && v instanceof NotifySureView &&
+           v.args && v.args.content===L('wild_adventure_45') && now-a.prompt<=6 &&
+           v.OnrightBtnClick===NotifySureView.prototype.OnrightBtnClick &&
+           keyboardVisible(v.rightBtn) && !v.rightBtn.disabled){
+          a.confirmed=true;v.OnrightBtnClick();
+          return result(true,name+' · 等待挂起回执',name+' · 确认挂起');
+        }
+        if(!a.prompt && !v && sub && sub instanceof MainRaidBtnSubView && battle && battle.fighting &&
+           keyboardVisible(sub.handupBtn) && !sub.handupBtn.disabled &&
+           battle.battleData.GetBattleInfo().dungeon_id>=sub.openHandUpBtnInsId){
+          a.prompt=now;a.phase='holding';sub.OnhandupBtnClick();
+          return result(true,name+' · 正在挂起',name+' · 请求挂起');
+        }
+      }
+      if(elapsed<180)return result(true,name+' · 战斗中');
+    }
+    if(scene===sc.Wild && a.battle && locationSnapshot().ready){
+      var advanced=state[a.kind].id!==a.id;
+      return finish(name+(advanced?' · 进度已更新':' · 未推进，稍后重试'),advanced?3:300);
+    }
+    if(elapsed>180 || (!a.battle && now-a.entered>25))return finish(name+' · 未确认完成',300);
+    return result(true,name+' · 等待场景同步');
+  }
   /* PARTY_MODULE */
   function dispatch(m) {
+    if(m.op==='raidStatus')return raidStatus();
+    if(m.op==='raidTick')return raidTick(m);
     if(m.op==='partyStatus' || m.op==='partyAction')return partyDiagnostic(m);
     if(m.op==='partyTick')return partyTick(m);
     if(m.op==='partyReset'){partyReset();return {reset:true};}
@@ -1407,6 +1523,7 @@
       return {requested:true,target:b};
     }
     if (m.op === 'stop') {
+      if(m.endParty)raidSession=null;
       if(m.endParty && typeof partyReset==='function')partyReset();
       targetedAreaBosses={};
       var inWild=locationSnapshot().kind==='wild';

@@ -8,7 +8,7 @@ const game={async request(op,fields){calls.push({op,fields});if(op==='exploreSta
 const server=createServer(game),client=new Client({name:'test',version:'1'});
 const [a,b]=InMemoryTransport.createLinkedPair();await server.connect(a);await client.connect(b);
 try{
- const listed=await client.listTools();assert.equal(listed.tools.length,22);assert(listed.tools.find(t=>t.name==='game_state').annotations.readOnlyHint);assert.equal(listed.tools.find(t=>t.name==='game_move').annotations.readOnlyHint,false);
+ const listed=await client.listTools();assert.equal(listed.tools.length,23);assert(listed.tools.find(t=>t.name==='game_state').annotations.readOnlyHint);assert.equal(listed.tools.find(t=>t.name==='game_move').annotations.readOnlyHint,false);
  assert.equal(listed.tools.find(t=>t.name==='game_magic_stones').annotations.readOnlyHint,true);
  assert.equal((await client.callTool({name:'game_magic_stones',arguments:{section:'catalog'}})).structuredContent.op,'readMagicStones');
  assert.deepEqual(calls.at(-1).fields,{section:'catalog'});
@@ -16,7 +16,7 @@ try{
   assert.equal(listed.tools.find(t=>t.name===name).annotations.readOnlyHint,read);
   assert.equal((await client.callTool({name,arguments:{}})).structuredContent.op,op);
  }
- for(const [name,op,args] of [['game_party_status','partyStatus',{}],['game_party_settings','partySettings',{}],['game_party_configure','partyConfigure',{patch:{minutes:10}}],['game_party_action','partyAction',{action:'follow',teamId:'100'}]]){
+ for(const [name,op,args] of [['game_raid_status','raidStatus',{}],['game_party_status','partyStatus',{}],['game_party_settings','partySettings',{}],['game_party_configure','partyConfigure',{patch:{minutes:10}}],['game_party_action','partyAction',{action:'follow',teamId:'100'}]]){
    assert.equal((await client.callTool({name,arguments:args})).structuredContent.op,op);
  }
  assert.equal((await client.callTool({name:'game_party_action',arguments:{action:'recruit'}})).isError,true);
