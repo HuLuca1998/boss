@@ -5,6 +5,31 @@ import CoreGraphics
 
 @MainActor final class AppModel:ObservableObject {
     static let shared=AppModel()
+    @Published var partySettings=PartySettings.saved() {
+        didSet {UserDefaults.standard.set(try? JSONEncoder().encode(partySettings),forKey:"partySettings1")}
+    }
+    @Published var partyStatus="等待组队检查"
+    @Published var partyManaged=false
+    @Published var partyExit=false
+
+    private func checkParty(_ current:Snapshot,area:Int,run:Int) async throws -> Bool {
+        guard partySettings.enabled else{return false}
+        guard current.party?.compatible==true else {
+            partyStatus="组队接口不可用，请重新注入或检查游戏版本"
+            return true
+        }
+        let selected=current.rows.filter{allowsBoss($0,area:area) && (!$0.isAreaBoss || areaBossEnabled)}.map(\.id)
+        guard !selected.isEmpty || partyManaged else{partyStatus="没有选中首领";return true}
+        let config=try JSONSerialization.jsonObject(with:JSONEncoder().encode(partySettings))
+        let response=try await bridge.request("partyTick",fields:["config":config,"run":run,"area":area,"selected":selected,"exit":partyExit])
+        guard isHunting(run) else{throw CancellationError()}
+        let report=try JSONDecoder().decode(PartyReport.self,from:response)
+        partyStatus="\(report.text) · 已跟队 \(report.joins) 次 / 冷却 \(report.kills) 个"
+        if !report.event.isEmpty {log("自动组队 · "+report.event)}
+        partyManaged=report.managed
+        if !report.managed {partyExit=false}
+        return report.hold
+    }
     @Published private var recoveryPolicy:RecoveryPolicy = {
         guard let data=UserDefaults.standard.data(forKey:"recoveryPolicy"),let state=try? JSONDecoder().decode(RecoveryPolicy.self,from:data) else{return RecoveryPolicy()}
         return state
@@ -168,6 +193,24 @@ import CoreGraphics
         if let url=Bundle.main.url(forResource:"EquipmentParts",withExtension:"json"),let data=try? Data(contentsOf:url){equipmentParts=(try? JSONDecoder().decode([EquipmentPart].self,from:data)) ?? []}
         bridge.externalRequest={ [weak self] op,fields in
             guard let self else {throw BridgeFailure(message:"助手已退出")}
+            if op=="partySettings" || op=="partyConfigure" {
+                if op=="partyConfigure" {
+                    guard !self.running,!self.working,!self.recoveryLocked,
+                          let patch=fields["patch"] as? [String:Any] else{throw BridgeFailure(message:"请停止攻略后提交设置")}
+                    self.partySettings=try self.partySettings.applying(patch)
+                }
+                return try JSONEncoder().encode(self.partySettings)
+            }
+            if op=="partyAction" || op=="partyStatus" {
+                if op=="partyAction" {
+                    guard !self.running,!self.working,!self.recoveryLocked,!self.targetingEnabled,!self.dummyMoving else{
+                        throw BridgeFailure(message:"攻略、集火、木桩、保护或维护中，不能单步组队")
+                    }
+                }
+                var request=fields
+                request["config"]=try JSONSerialization.jsonObject(with:JSONEncoder().encode(self.partySettings))
+                return try await self.bridge.request(op,fields:request)
+            }
             let mutation=["exploreClick","exploreFollow","exploreMove","exploreStop","exploreTeleport","exploreInteract"].contains(op)
             let magicStoneChange=op=="setMagicStoneLoadout"
             if op == "dummySample" { return try JSONEncoder().encode(await self.dummySample()) }
@@ -782,6 +825,18 @@ import CoreGraphics
             }
             try await readSnapshot();try Task.checkCancellation()
             guard isHunting(run),let current=snapshot else{throw CancellationError()}
+            if partySettings.enabled && continuity.canResume(now:ProcessInfo.processInfo.systemUptime)
+                && !working && !targetingEnabled && !recoveryLocked && !selectionStopPending
+                && current.location?.kind=="wild" && current.location?.ready==true && current.isTeleporting != true {
+                if try await checkParty(current,area:area,run:run) {
+                    currentTarget=nil;currentHuntBoss=nil;huntArmed=false
+                    message="自动组队 · 巡检中"
+                    try await Task.sleep(nanoseconds:1_000_000_000)
+                    continue
+                }
+                guard isHunting(run),!working,!targetingEnabled,!recoveryLocked,!selectionStopPending,
+                      continuity.canResume(now:ProcessInfo.processInfo.systemUptime) else{continue}
+            }
             switch HuntLocationGate.evaluate(current,area:area) {
             case .unsupported:
                 throw BridgeFailure(message:"等待支持副本检测的脚本连接")
@@ -835,6 +890,7 @@ import CoreGraphics
     private func beginHunt(area:Int){
         guard !running,area>0 else{return}
         UserDefaults.standard.set(area,forKey:"continuousHuntArea")
+        partyManaged=false;partyExit=false;partyStatus="等待组队检查"
         generation+=1;let run=generation;continuity.start(area:area);huntPaused=false;huntArmed=false;stopPending=false;verified=0;currentTarget=nil
         startRestartSchedule()
         startBackgroundActivity()
@@ -874,6 +930,7 @@ import CoreGraphics
                         guard self.isHunting(run),let value=self.snapshot else{break}
                         if !self.allowsBoss(target,area:area) {self.selectionStopPending=true;await self.cancelUnselectedBoss();interrupted=true;break}
                         if self.targetingEnabled {interrupted=true;break}
+                        if self.partyManaged && self.partyExit {interrupted=true;break}
                         if target.isAreaBoss,value.areaBossKey?.count==0 {
                             self.log("区域BOSS钥匙已用完，取消当前区域BOSS目标，继续普通首领巡检")
                             _=try await self.bridge.request("assistRun",fields:["avoidNoKeyBoss":true,"huntArea":area,"locked":self.recoveryLocked])
@@ -947,7 +1004,7 @@ import CoreGraphics
             while !Task.isCancelled {
                 guard let self,self.running else{return}
                 self.restartRemaining=self.restartSchedule.remaining(now:Date())
-                if self.restartRemaining==0 && !self.working && !self.recoveryLocked && !self.targetingEnabled && !self.continuity.movementHeld {
+                if self.restartRemaining==0 && !self.partyManaged && !self.working && !self.recoveryLocked && !self.targetingEnabled && !self.continuity.movementHeld {
                     self.working=true;self.scheduledRestartInProgress=true
                     await self.pauseHunt(.maintenance,text:"定时重启已到时，正在重启游戏；任务保留")
                     // Stop may have been pressed while suspendHunt was awaiting its reply.
@@ -975,10 +1032,11 @@ import CoreGraphics
         UserDefaults.standard.removeObject(forKey:"huntRestartDeadline")
         savedHuntArea=nil;UserDefaults.standard.removeObject(forKey:"continuousHuntArea")
         selectionStopPending=false;currentHuntBoss=nil
+        partyManaged=false;partyExit=false
         generation+=1;continuity.stop();huntPaused=false;huntArmed=false;huntTask?.cancel();huntTask=nil;currentTarget=nil
         if let activity=backgroundActivity {ProcessInfo.processInfo.endActivity(activity);backgroundActivity=nil}
         if connected {
-            do{_=try await bridge.request("stop");stopPending=false;message="已停止攻击";log("已取消跟随并关闭自动战斗")}
+            do{_=try await bridge.request("stop",fields:["endParty":true]);stopPending=false;message="已停止攻击";log("已取消跟随并关闭自动战斗")}
             catch{stopPending=true;message="已停止派发，等待游戏确认停止";log(message)}
         }else{stopPending=true;message="已停止派发，重连后取消跟随"}
     }

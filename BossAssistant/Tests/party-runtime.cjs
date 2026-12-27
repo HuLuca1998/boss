@@ -1,0 +1,71 @@
+const vm=require('node:vm'),fs=require('node:fs'),assert=require('node:assert/strict');
+const source=fs.readFileSync(__dirname+'/../Resources/Party.js','utf8');
+const runtime=fs.readFileSync(__dirname+'/../Resources/Runtime.js','utf8');
+new vm.Script(runtime.replace('/* PARTY_MODULE */',()=>source));
+let now=1000,view,team,sync,owner,created,ads=[],calls=[],filter,rows,config;
+class NotifySureView{
+ constructor(){this.args={content:'team_061',confirmText:'team_066',cancelText:'team_065',confirmFun(){},cancelFun(){}};this.leftBtn={};this.rightBtn={};}
+ OnrightBtnClick(){calls.push('follow');view=null;}
+}
+const tm={get MyTeamInfo(){return team;},get IsInTeam(){return !!team;},get ImLeader(){return team?.leader_id==='me';},
+ get MyStatus(){return sync?1:2;},GetMemberLimitByInstType:()=>[1,5],CheckIsForbidTeamOpt:()=>false,
+ HasApplyThisTeam:()=>false,GetTeamInfoById:()=>null,defaultTeamSetting:{min_level:1,max_level:99},LeaveTeam(){calls.push('leave');}};
+const ctx={Date:{now:()=>now*1000},Time:{GetServerTime:()=>now},TeamModel:{inst:tm},TeamDefine:{FreeTeamInstType:0},
+ PlayerModel:{inst:{role:{id:'me',level:97},IsMySelf:id=>id==='me'}},TeamControl:{inst:{
+ team_join_team_c2s(id){calls.push('join:'+id);},team_create_team_c2s(s){assert.equal(s.need_apply,false);assert.equal(s.instance_type,0);calls.push('create');},
+ SendRecruit(channels){assert.deepEqual(Array.from(channels),[1001]);calls.push('send:'+team.team_setting.recruit.msg);return true;}}},
+ ChatModel:{inst:{_chatDataMap:new Map([[1001,new Map([[0,ads]])]])}},EventMgr:{AddEvent(e,p,cb){created=cb;},RemoveEvent(){},AddOnceEvent(e,p,cb){created=cb;}},TeamEvent:{OnTeamCreateSucc:1},
+ WildModel:{inst:{insId2WildReviveInfoMap:new Map(),GetWildSyncLeaderId:()=>owner,CheckIsWildSync:()=>sync}},WildIdleModel:{inst:{GetInsIdsInArea:()=>[1],GetInsIdByFieldId:()=>1}},
+ OutEventModel:{inst:{UpdateOutEventInfoMap(){},GetOutEventCfgListByInsId:()=>[{id:7,type:23}]}},
+ OutEventGeneralModel:{inst:{CheckIsTeamTypeOutEvent:()=>true}},OutEventBattleModel:{inst:{GetRotOutEventMonPoint:()=>2}},
+ BadWordFilter:{CheckOrFilterWords(text,cb){filter=cb;}},CrossTeamModel:{inst:{CheckIsInCrossTeam:()=>false}},
+ MapModel:{inst:{RequestBossReviveInfo(){ctx.WildModel.inst.insId2WildReviveInfoMap.set(1,{});}}},teamFollowing:()=>sync,typingText:()=>false,keyboardTopView:()=>({view}),
+ NotifySureView,UIMgr:{inst:{GetView:()=>view}},keyboardVisible:()=>true,L:x=>x,assist:{},targeting:{},suspendHunt(){},
+ targetContext:()=>null,types:{chat:{channel:{team_recruit:1001},data_type:{team_recruit:2}},team:{agent_status:{follow:1}},
+ outevent_status:{enable:0,unable:1,got:2,interactive:3}},snapshot:()=>({location:ctx.locationSnapshot(),fieldId:1,areaId:10,rows}),
+ locationSnapshot:()=>({ready:true,kind:'wild'}),CombatTPMgr:{inst:{GetIsTPing:()=>false}}};
+vm.runInNewContext(source,ctx);
+function ad(id,age=0,note='',num=1,order=0){return {timestamp:now-age,order,type:2,sender:{id:'L'+id},message:id+'#0#1#99#'+num+'#5#1#'+note};}
+function reset(){
+ ctx.partyReset();team=view=null;sync=false;owner='L2';calls=[];now=1000;ads.length=0;filter=null;
+ rows=[{kind:'normal',insId:1,pointId:2,bossId:7,status:'cooldown',cdSeconds:1100}];
+ config={enabled:true,age:15,include:'装备',exclude:'副本',rank:true,slots:1,members:1,join:true,joinWait:8,load:15,
+  host:true,publish:true,posts:1,ad:'装备',postGap:60,create:5,threshold:1,disband:true,minutes:10,unknown:true,pollution:1,
+  idleBan:30,dirtyBan:60,doneBan:20,failedBan:2,gap:5,reserve:30,rest:60,failures:3};
+}
+function tick(delta=0){now+=delta;return ctx.partyTick({config,run:1,selected:['1-2'],area:10});}
+function joined(){team={team_id:'2',leader_id:'L2',agent_list:[{}],team_setting:{instance_type:0}};}
+function request(){
+ ads.push(ad(1,2,'装备'),ad(2),ad(3,0,'',5),ad(4,0,'副本'));
+ tick();tick(3);assert.deepEqual(calls,['join:2']);
+}
+function follow(){
+ request();joined();tick();view=new NotifySureView();tick();assert.equal(calls.at(-1),'follow');
+ sync=true;tick();ctx.WildModel.inst.insId2WildReviveInfoMap.set(1,{});rows[0].status='ready';
+}
+function map(status,id='L2'){ctx.OutEventModel.inst.UpdateOutEventInfoMap({events:[{event_id:7,status}]},id);}
+reset();config.observe=true;ads.push(ad(2));assert.match(tick().text,/匹配/);assert.deepEqual(calls,[]);
+reset();ads.push(ad(1,16));tick();tick(3);assert.deepEqual(calls,[]);
+ads.push(ad(2,0,'装备',1,1),ad(3,0,'',1,2));tick();assert.deepEqual(calls,['join:3']);
+tick(9);tick(5);assert.equal(calls.length,1);ads.push(ad(4));tick();assert.equal(calls.at(-1),'join:4');
+reset();tick();ctx.partyReceive({...ad(2),channel_id:1001});tick(3);assert.equal(calls.at(-1),'join:2');
+reset();joined();tick();tick(700);assert.deepEqual(calls,[]);
+reset();request();joined();tick();view=new NotifySureView();view.args.content='purchase';tick();assert.equal(calls.length,1);
+view.args.content='team_061';view.rightBtn.disabled=true;tick();assert.equal(calls.length,1);
+view.rightBtn.disabled=false;tick();assert.equal(calls.at(-1),'follow');tick(16);assert.equal(calls.at(-1),'leave');
+reset();follow();map(0,'me');assert.match(tick(3).text,/待核验/);map(0);tick();assert.equal(calls.at(-1),'leave');
+tick(15);assert.equal(calls.filter(x=>x==='leave').length,1);
+team=null;sync=false;const refresh=ctx.MapModel.inst.RequestBossReviveInfo;ctx.MapModel.inst.RequestBossReviveInfo=()=>{};tick();tick(4);ctx.MapModel.inst.RequestBossReviveInfo=refresh;assert.equal(calls.length,3);
+reset();follow();map(2);assert.match(tick(3).text,/无污染/);tick(596);assert.equal(calls.length,2);tick(1);assert.equal(calls.at(-1),'leave');
+reset();follow();map(2);config.finish=true;tick(3);rows[0].status='cooldown';assert.equal(tick().kills,1);tick(3);assert.equal(calls.at(-1),'leave');
+reset();follow();map(2);team.leader_id='me';tick(900);assert.equal(calls.length,2);
+reset();follow();config.idle=true;config.idleSeconds=60;map(2);tick(61);assert.equal(calls.at(-1),'leave');
+reset();follow();map(2);config.slow=true;config.slowMinutes=3;tick(181);assert.equal(calls.at(-1),'leave');
+reset();follow();owner='other';tick(2);tick(16);assert.equal(calls.at(-1),'leave');
+reset();rows[0].status='ready';tick();team={team_id:'mine',leader_id:'me',team_setting:{instance_type:0},agent_list:[{}]};created();tick();tick();filter(false);
+assert.equal(tick().hold,false);tick(60);assert.deepEqual(calls,['create','send:装备']);rows[0].status='cooldown';tick();tick(3);assert.equal(calls.at(-1),'leave');
+reset();ads.push(ad(2));const debug=(action,teamId)=>ctx.partyDiagnostic({op:'partyAction',action,teamId,config});
+assert.throws(()=>debug('join','1'));debug('join','2');joined();view=new NotifySureView();debug('follow','2');
+assert.throws(()=>debug('leave','9'));debug('leave','2');assert.deepEqual(calls,['join:2','follow','leave']);
+reset();joined();assert.throws(()=>debug('leave','2'));assert.equal(calls.length,0);
+console.log('PASS party freshness, follow confirmation, map owner, timeout, exit, team identity, recruitment, diagnostic actions');

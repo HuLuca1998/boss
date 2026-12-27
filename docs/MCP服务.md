@@ -95,3 +95,17 @@ node mcp/call.mjs game_magic_stone_effects '{}'
 - `game_dummy_sample {}` 读取木桩统计时长、总伤害、秒伤、距离、自动状态和刺客图标。每次会刷新 UI revision。ready 为普通图标无禁用标记，cooldown 为有禁用标记，full 为双刀图标。图标可包含待出手时间，无法从图标证明每次伤害都获得增幅。
 - `game_dummy_ambush {}` 在明确授权的木桩测试中尝试一次向前走位。仅允许角色在野外木桩六米内、刺客图标就绪、自动战斗及助手键盘功能已开启时开始。复用游戏内前进方向，不向系统发送键盘事件。不会替用户切换魔石、技能或重置统计。
 - 每次移动上限约 2.35 秒，距离达到 12 米或图标变化即松开。检测到手动键盘输入则让出控制。出现账号保护、阻挡窗口、连接异常或不可识别状态时中止。游戏原有按键心跳过期后会清除移动。返回的是停止前最后一次采样，需要读回位置和图标确认效果。不要并行操作其他控制器。
+
+## 1.7.4 自由队调试
+
+通过现有鉴权连接调用。已安装应用重启并重新注入后，先用以下只读命令核验。
+
+```sh
+node mcp/call.mjs game_party_status
+node mcp/call.mjs game_party_settings
+```
+
+- `game_party_status` 提供 compatible、inTeam、leader、teamId、leaderId、followDialog、synced、managed、debugOwned、blockedBy、observedEvents、teamCooldowns 和 candidate。candidate 仅取有效期内最新符合条件的自由招募，不返回普通聊天。
+- `game_party_configure` 接收 patch 对象，例如 `{"patch":{"minutes":10,"age":15,"pollution":1}}`。先读设置获取全部键，修改需停止自动攻略。enabled 是总开关，observe 是仅观察。pollution 取 0 忽略、1 全区、2 当前分图、3 所选点。host、publish、join 分别控制带队、发布和跟队。配置会保存。
+- `game_party_action` 是独立的真实单步操作，即使自动组队关闭或仅观察也会执行。须先停止攻略和集火。每次仅执行一个 action。create 建立免审核自由队。join 需要填写刚读取的 candidate.teamId，候选变化即拒绝。follow 需要核对 followDialog 为真，点击后检查 synced。recruit 仅发布到招募频道，须用户授权并传与设置 ad 完全一致的 text。leave 退出。除 create 外都要传字符串 teamId。仅操作当前连接调试接口创建或加入的队伍。每次执行后读状态确认，requested 不代表完成，不能盲目重试。
+- 自动组队只在应用内的自动攻略中运行。停止、断连或身份变化不会自动接管留存队伍。跟队时禁止派发个人首领寻路，遇到未知弹窗不自动确认。污染和冷却分开验证，事件来源未知时按配置等待或退出。

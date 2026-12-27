@@ -11,6 +11,14 @@ export function createServer(game=new GameClient()){
   function register(name,description,inputSchema,op,readOnly=true){
     server.registerTool(name,{description,inputSchema,annotations:{readOnlyHint:readOnly,destructiveHint:false,idempotentHint:readOnly,openWorldHint:false}},safe(async fields=>result(await game.request(op,fields))));
   }
+  register('game_party_status','Read team IDs, leader sync, follow prompt, controller ownership, map observations and newest eligible free recruitment. No joining or sending.',{},'partyStatus');
+  register('game_party_settings','Read current automatic party options, including minutes and ad age.',{},'partySettings');
+  register('game_party_configure','Patch saved automatic party options while hunting is stopped. Read game_party_settings first. Enabling active hosting allows publishing the configured recruitment to the recruitment channel.',{patch:z.record(z.string(),z.union([z.string(),z.boolean(),z.number().int()]))},'partyConfigure',false);
+  server.registerTool('game_party_action',{description:'Explicit single step with hunt stopped, independent of observation mode. Create a free team, join the current candidate, click the matching follow prompt, post the exact configured recruitment to the recruitment channel or leave. Only debug-owned teams. Authorize sending before recruit. Verify with game_party_status.',inputSchema:{action:z.enum(['create','join','follow','recruit','leave']),teamId:z.string().min(1).optional(),text:z.string().max(30).optional()},annotations:{readOnlyHint:false,destructiveHint:true,idempotentHint:false,openWorldHint:true}},safe(async fields=>{
+    if(fields.action!=='create'&&!fields.teamId)throw Error('teamId required');
+    if(fields.action==='recruit'&&!fields.text)throw Error('text required');
+    return result(await game.request('partyAction',fields));
+  }));
   register('game_map','Read regions, submaps, event IDs/positions/completion, prerequisites and optionally observed fog. Locked/unobserved maps are not explored.',{areaId:z.number().int().positive().optional(),includeFog:z.boolean().optional()},'exploreMap');
   register('game_state','Read actual scene, hero HP/death/auto battle, nearby enemy IDs/HP/positions, and native navigation status. No target selection or movement.',{},'exploreState');
   register('game_magic_stones','Read the full physical magic-stone bag by grid index, raw and displayed potential rolls, equipped slots and saved plans, or the complete static potential catalog. Inventory totals are unknown until the live bag has received a full sync. Equipped and saved references must not be added to the bag count. No game actions or network requests to the game server.',{section:z.enum(['inventory','catalog']).optional()},'readMagicStones');
