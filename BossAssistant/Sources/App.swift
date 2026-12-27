@@ -86,7 +86,7 @@ struct MainView:View {
                     VStack(alignment:.leading,spacing:5){Text(model.message).font(.system(size:13,weight:.medium));Text(model.running && model.partySettings.enabled ? model.partyStatus : model.running ? "本次已核验 \(model.verified) 个 · 每3秒检测 · 异常60秒重试" : "在游戏内直接寻路 · 不占用鼠标和键盘").font(.caption).foregroundStyle(.secondary)}
                     Spacer()
                     if model.running {
-                        if model.huntPaused {Button{model.resumeHunt()}label:{Label("立即继续",systemImage:"play.fill").padding(.horizontal,8).padding(.vertical,8)}.buttonStyle(.borderedProminent).tint(teal).foregroundStyle(.black).disabled(!model.canResumeHunt).help("跳过60秒等待；确认回到攻略区域后继续，副本或加载期间保留任务。")}
+                        if model.huntPaused && (!model.manualPartyHold || model.recoveryLocked) {Button{model.resumeHunt()}label:{Label("立即继续",systemImage:"play.fill").padding(.horizontal,8).padding(.vertical,8)}.buttonStyle(.borderedProminent).tint(teal).foregroundStyle(.black).disabled(!model.canResumeHunt).help("跳过60秒等待；确认回到攻略区域后继续，副本或加载期间保留任务。")}
                         Button{Task{await model.stopAttack()}}label:{Label("停止攻击",systemImage:"stop.fill").padding(.horizontal,14).padding(.vertical,8)}.buttonStyle(.borderedProminent).tint(.red).accessibilityLabel("停止攻击")}
                     else {Button{model.startAttack()}label:{Label("开始自动攻略",systemImage:"play.fill").padding(.horizontal,14).padding(.vertical,8)}.buttonStyle(.borderedProminent).tint(teal).foregroundStyle(.black).disabled(!model.canStart).accessibilityLabel("开始自动攻略")}
                 }.padding(10).background(teal.opacity(0.045),in:RoundedRectangle(cornerRadius:14))

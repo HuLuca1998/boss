@@ -11,6 +11,8 @@ import CoreGraphics
     @Published var partyStatus="等待组队检查"
     @Published var partyManaged=false
     @Published var partyExit=false
+    @Published var manualPartyHold=false
+    private var partyResume:String?
 
     private func checkParty(_ current:Snapshot,area:Int,run:Int) async throws -> Bool {
         guard partySettings.enabled else{return false}
@@ -21,11 +23,15 @@ import CoreGraphics
         let selected=current.rows.filter{allowsBoss($0,area:area) && (!$0.isAreaBoss || areaBossEnabled)}.map(\.id)
         guard !selected.isEmpty || partyManaged else{partyStatus="没有选中首领";return true}
         let config=try JSONSerialization.jsonObject(with:JSONEncoder().encode(partySettings))
-        let response=try await bridge.request("partyTick",fields:["config":config,"run":run,"area":area,"selected":selected,"exit":partyExit])
+        var fields:[String:Any]=["config":config,"run":run,"area":area,"selected":selected,"exit":partyExit]
+        if let partyResume {fields["resume"]=partyResume}
+        let response=try await bridge.request("partyTick",fields:fields)
         guard isHunting(run) else{throw CancellationError()}
         let report=try JSONDecoder().decode(PartyReport.self,from:response)
         partyStatus="\(report.text) · 已跟队 \(report.joins) 次 / 冷却 \(report.kills) 个"
         if !report.event.isEmpty {log("自动组队 · "+report.event)}
+        partyResume=report.resume
+        manualPartyHold=report.manual == true
         partyManaged=report.managed
         if !report.managed {partyExit=false}
         return report.hold
@@ -859,7 +865,7 @@ import CoreGraphics
                 if try await checkParty(current,area:area,run:run) {
                     currentTarget=nil;currentHuntBoss=nil;huntArmed=false
                     if partyManaged {continuity.resumed();huntPaused=false}
-                    message="自动组队 · 巡检中"
+                    message=manualPartyHold ? "当前队伍未接管 · 请在游戏中离队，随后自动继续" : "自动组队 · 巡检中"
                     try await Task.sleep(nanoseconds:1_000_000_000)
                     continue
                 }
@@ -920,7 +926,7 @@ import CoreGraphics
         guard !running,area>0 else{return}
         UserDefaults.standard.set(area,forKey:"continuousHuntArea")
         flashStart=Date();flashCount=0;plainOrange=0;unknownDrops=0;flashSummary="等待掉落记录"
-        partyManaged=false;partyExit=false;partyStatus="等待组队检查"
+        manualPartyHold=false;partyResume=nil;partyManaged=false;partyExit=false;partyStatus="等待组队检查"
         generation+=1;let run=generation;continuity.start(area:area);huntPaused=false;huntArmed=false;stopPending=false;verified=0;currentTarget=nil
         startRestartSchedule()
         startBackgroundActivity()
@@ -1081,7 +1087,7 @@ import CoreGraphics
         UserDefaults.standard.removeObject(forKey:"huntRestartDeadline")
         savedHuntArea=nil;UserDefaults.standard.removeObject(forKey:"continuousHuntArea")
         selectionStopPending=false;currentHuntBoss=nil
-        partyManaged=false;partyExit=false
+        manualPartyHold=false;partyResume=nil;partyManaged=false;partyExit=false
         generation+=1;continuity.stop();huntPaused=false;huntArmed=false;huntTask?.cancel();huntTask=nil;currentTarget=nil
         if let activity=backgroundActivity {ProcessInfo.processInfo.endActivity(activity);backgroundActivity=nil}
         if connected {

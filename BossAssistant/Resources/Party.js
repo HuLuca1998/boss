@@ -167,7 +167,14 @@ function partyTick(m){
   if(!party || party.role!==role || party.run!==m.run)partySession(role).run=m.run;
   var p=party,a=p.active,q=p.pending,view=keyboardTopView().view;
   function result(text,hold,event){
-    return {text:text,hold:!!hold,managed:!!p.active,event:event||'',joins:p.joins,kills:p.kills};
+    var active=p.active;
+    var resume=active?JSON.stringify({role:role,run:m.run,area:m.area,id:active.id,leader:active.leader,
+      host:active.host,start:active.start,home:active.home,clicked:active.clicked,
+      gains:active.gains,completed:active.completed,fight:active.fight,sent:active.sent,
+      nextPost:active.nextPost,transfer:active.transfer,leaving:active.leaving,
+      joins:p.joins,kills:p.kills}):null;
+    return {text:text,hold:!!hold,managed:!!active,event:event||'',joins:p.joins,kills:p.kills,
+      manual:!!t && !active && !p.pending && !c.observe,resume:resume};
   }
   if(!c.enabled || !partyInfo().compatible || assist.locked || targeting.locked || targeting.enabled ||
     CrossTeamModel.inst.CheckIsInCrossTeam() || typingText())return result('组队暂停 · 操作受限',true);
@@ -183,6 +190,21 @@ function partyTick(m){
     var ad=!t && c.join && done ? partyCandidate(p,c,now):null;
     return result('仅观察 · '+(t?(tm.ImLeader?'队长':partySync(t)?'已跟随':'未跟随'):ready.length?'可打 '+ready.length+' 个':ad?'有匹配自由队':'等待匹配'),!!t && !tm.ImLeader);
   }
+  // The assistant retains this receipt in memory only during one hunt.
+  // Never adopt a team just because the game says we are following.
+  if(!p.checkedResume && !a && !q && m.resume){
+    var saved=null;
+    try{saved=JSON.parse(m.resume);}catch(ignore){}
+    if(saved && saved.role===role && saved.run===m.run && saved.area===m.area &&
+       t && saved.id===String(t.team_id) && t.team_setting && t.team_setting.instance_type===free){
+      a=p.active=Object.assign(saved,{events:new Map(),ready:new Set(),motion:now,lastKill:now,lost:now});
+      p.joins=saved.joins;p.kills=saved.kills;
+      if(!a.host){a.clicked=partySync(t) || (a.clicked && !partyFollowDialog(view));partyWatch(p);}
+      if(!hasNewLeader() && !a.transfer && !a.leaving)
+        return result('已核对原队伍 · 重新同步',true,'重连后已恢复原队伍');
+    }
+  }
+  p.checkedResume=true;
   if(q){
     if(t){
       p.pending=null;
@@ -231,7 +253,7 @@ function partyTick(m){
     (t.team_setting && t.team_setting.instance_type!=null && t.team_setting.instance_type!==free))){
     if(a)partyReset();
     p.active=null;
-    return result('手动队伍或身份变化 · 不自动操作',true);
+    return result('当前队伍未由助手接管 · 离队后自动继续',true);
   }
   if(a && a.leaving)return result(now-a.leaving>10?'退队未确认 · 请检查队伍':'等待退队确认',true);
   if(t && a){

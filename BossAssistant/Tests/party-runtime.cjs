@@ -156,3 +156,17 @@ team.leader_id='someone';assert.match(tick().event,/队长切换/);assert.deepEq
 console.log('PASS same-team leader handoff, missing state, chained transfer, delayed exit, fresh rejoin and hosting');
 reset();request();joined();team.leader_id='L3';view=new NotifySureView();tick();tick();
 assert.deepEqual(calls,['join:2','dismiss','leave']);
+function reconnect(resume,run=1){
+ ctx.partyReset();
+ return ctx.partyTick({config,run,selected:['1-2'],area:10,resume});
+}
+reset();follow();map(2);tick(2);rows[0].status='cooldown';const receipt=tick(1).resume;
+assert.match(reconnect(receipt).event,/恢复原队伍/);assert.equal(tick().kills,1);
+team.leader_id='L9';assert.match(reconnect(receipt).event,/队长切换/);assert.equal(calls.at(-1),'leave');
+reset();joined();assert(reconnect(receipt,2).manual);assert(!calls.length);
+reset();joined();team.team_id='different';assert(reconnect(receipt).manual);assert(!calls.length);
+reset();joined();assert(reconnect(JSON.stringify({...JSON.parse(receipt),role:'other'})).manual);assert(!calls.length);
+reset();joined();assert(reconnect(null).manual);assert(!calls.length);
+reset();rows[0].status='ready';tick();team={team_id:'mine',leader_id:'me',team_setting:{instance_type:0},agent_list:[{}]};created();tick();tick();filter(false);
+const hostReceipt=tick().resume;assert(reconnect(hostReceipt).managed);tick(61);assert.deepEqual(calls,['create','send:装备']);
+console.log('PASS hunt-scoped reconnect, same team only, counters, changed leader, no duplicate recruitment');
