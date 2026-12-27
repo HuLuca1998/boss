@@ -122,3 +122,18 @@ for(const cfgId of [7,99]){
  ctx.targetContext=()=>null;
 }
 console.log('PASS first-fight timeout 30/40/60, movement, boss damage, non-boss damage, cooldown at deadline');
+reset();config.firstFightSeconds=30;follow();map(2);tick(2);
+rows[0].status='cooldown';assert.equal(tick(27).kills,1);
+assert.match(tick(29).text,/等待下一只 1秒/);assert.match(tick(1).event,/首领间隔 30 秒/);
+reset();config.firstFightSeconds=30;follow();map(2);tick(1);
+rows[0].status='cooldown';tick(15);rows[0].status='ready';tick(1);
+ctx.targetContext=()=>({});let bossHealth=100;
+ctx.targetRows=()=>[{eid:2,cfgId:7,hp:bossHealth}];
+tick(28);bossHealth--;assert.match(tick(1).text,/战斗中/);
+for(let i=0;i<4;i++){bossHealth--;tick(10);}
+rows[0].status='cooldown';ctx.targetContext=()=>null;assert.equal(tick(1).kills,2);
+tick(29);assert.equal(calls.length,2);tick(1);assert.equal(calls.at(-1),'leave');
+console.log('PASS 30 seconds after each kill, next fight on deadline, prolonged damage, second kill restarts timer');
+reset();config.firstFightSeconds=20;config.nextFightSeconds=35;follow();map(2);tick(1);
+rows[0].status='cooldown';tick(14);tick(34);assert.equal(calls.length,2);
+assert.match(tick(1).event,/首领间隔 35 秒/);

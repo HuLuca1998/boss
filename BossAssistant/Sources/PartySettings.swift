@@ -8,8 +8,8 @@ struct PartySettings: Codable, Equatable {
     var verifiedOnly=false, requireWord=false, rank=true
     var minutes=10, grace=false, extra=45, reserve=30, back=true
     var pollution=1, strict=false, unknown=true, finish=true
-    var firstFightSeconds=40
-    var idle=true, idleSeconds=20, slow=true, slowMinutes=3
+    var firstFightSeconds=30, nextFightSeconds=30
+    var idle=false, idleSeconds=30, slow=false, slowMinutes=3
     var idleBan=30, dirtyBan=60, doneBan=20, failedBan=2
 
     static var farming: Self {
@@ -24,6 +24,7 @@ struct PartySettings: Codable, Equatable {
               var fields=try? JSONSerialization.jsonObject(with:data) as? [String:Any] else{return Self()}
         // Existing profiles predate the first-fight timeout. Keep all custom options.
         if fields["firstFightSeconds"] == nil {fields["firstFightSeconds"]=Self().firstFightSeconds}
+        if fields["nextFightSeconds"] == nil {fields["nextFightSeconds"]=Self().nextFightSeconds}
         guard let migrated=try? JSONSerialization.data(withJSONObject:fields) else{return Self()}
         return (try? JSONDecoder().decode(Self.self,from:migrated)) ?? Self()
     }
@@ -62,8 +63,9 @@ struct PartySettingsView:View {
                 Button("退出助手管理的队伍"){model.partyExit=true}.disabled(!model.partyManaged || model.partyExit)
             }
         }
-        Text("刷装备方案等所选首领至少一半可打再开自由队（无钥匙的区域首领不计），在招募频道发一次「装备」后直接打。打完只找最新自由招募，入队跟随。接任队长、发现污染、队长停滞 20 秒或 3 分钟无进展就退队。").font(.callout)
-        number("入队后未开始打首领就换队",options.firstFightSeconds,15...120,step:5)
+        Text("刷装备方案等所选首领至少一半可打再开自由队（无钥匙的区域首领不计），在招募频道发一次「装备」后直接打。打完只找最新自由招募，入队跟随。接任队长或发现污染就退队。入队和每次打完后开始计时，跑图不会重置。").font(.callout)
+        number("入队后等首战",options.firstFightSeconds,15...120,step:5)
+        number("打完后等下一只",options.nextFightSeconds,15...120,step:5)
         number("最长跟队时间（从入队确认开始）",options.minutes,1...60,"分钟")
         DisclosureGroup("高级设置") {
             Picker("组队设置",selection:$tab){
@@ -152,7 +154,7 @@ extension PartySettings {
             "threshold":0...10,"create":2...15,"posts":1...5,"postGap":30...300,
             "age":1...60,"members":1...4,"slots":1...4,"joinWait":3...30,"load":5...60,
             "gap":1...60,"failures":1...10,"rest":10...300,"minutes":1...60,"extra":15...120,
-            "reserve":0...180,"pollution":0...3,"firstFightSeconds":15...120,"idleSeconds":15...300,"slowMinutes":1...10,
+            "reserve":0...180,"pollution":0...3,"firstFightSeconds":15...120,"nextFightSeconds":15...120,"idleSeconds":15...300,"slowMinutes":1...10,
             "idleBan":0...120,"dirtyBan":0...120,"doneBan":0...120,"failedBan":0...30
         ]
         var data=try JSONSerialization.jsonObject(with:JSONEncoder().encode(self)) as! [String:Any]

@@ -148,7 +148,7 @@ function partyProgress(a,s,rows,now){
   var gains=0;
   rows.forEach(function(b){
     var key=b.insId+'-'+b.pointId;
-    if(a.ready.has(key) && b.status==='cooldown'){gains++;a.motion=a.lastKill=now;a.ready.delete(key);}
+    if(a.ready.has(key) && b.status==='cooldown'){gains++;a.completed=a.motion=a.lastKill=now;a.ready.delete(key);}
     if(b.status==='ready')a.ready.add(key);
   });
   a.gains+=gains;
@@ -260,19 +260,30 @@ function partyTick(m){
       if(now-a.loaded>=c.load)return leave('首领状态未同步',c.failedBan,false);
       return result('等待首领状态',true);
     }
+    var previousFight=a.fight,previousEnd=a.completed,oldGains=a.gains;
     p.kills+=partyProgress(a,s,normal,now);
-    // Count time from confirmed membership. Movement and map reloads do not restart it.
-    var opening=c.firstFightSeconds && !a.gains && !a.fight;
-    if(opening && elapsed>=c.firstFightSeconds)
-      return leave('入队 '+c.firstFightSeconds+' 秒未开打',c.idleBan,true);
+    var battleEvent='';
+    if(a.fight!==previousFight && (!previousFight || previousFight<(previousEnd||0))){
+      battleEvent=(oldGains?'下一只':'首战')+'首次观察到掉血 · 等待 '+Math.round(now-(previousEnd||a.start))+' 秒';
+    }
+    if(a.gains>oldGains)battleEvent+=(battleEvent?' · ':'')+'本队首领冷却 '+a.gains+' 个';
+    // The first interval begins on join. Only boss damage or a verified
+    // cooldown advances it. Do not reset it on movement or scene sync.
+    var since=Math.max(a.start,a.completed||0,a.fight||0);
+    var limit=a.gains && c.nextFightSeconds || c.firstFightSeconds;
+    var gapLeft=Math.ceil(limit-(now-since));
+    fighting=!!(a.fight && now-a.fight<5 && a.hp && a.hp.size);
+    if(limit && gapLeft<=0)
+      return leave((a.gains?'首领间隔 ':a.fight?'战斗停滞 ':'入队 ')+limit+' 秒未开打',c.idleBan,true);
+    var waitingText=fighting?'首领战斗中':(a.gains?'等待下一只 ':'等待开打 ')+gapLeft+'秒';
     if(c.back && a.home && now>=a.home && !fighting)return leave('本人首领预计刷新',c.doneBan,false);
     if(c.idle && now-a.motion>=c.idleSeconds)return leave('队长停滞',c.idleBan,true);
     if(c.slow && now-a.lastKill>=c.slowMinutes*60)return leave('长时间无首领冷却',c.idleBan,true);
     if(!done)a.finished=0;
     else if(!a.finished){a.finished=now;a.check=partyBaseline();MapModel.inst.RequestBossReviveInfo(s.areaId);}
     else if(c.finish && now-a.finished>=3 && partyFresh(a.check,normal))return leave('所选首领已冷却',c.doneBan,false);
-    return result('跟随中 · '+(opening?'等待开打 '+Math.ceil(c.firstFightSeconds-elapsed)+'秒 · ':'')+(pollution==='unknown'?'污染待核验':pollution==='clean'?'无污染':'忽略污染')+
-      ' · 本队冷却 '+a.gains+' · 剩余 '+Math.floor(Math.max(0,remaining)/60)+'分'+Math.max(0,remaining)%60+'秒',true);
+    return result('跟随中 · '+(c.firstFightSeconds?waitingText+' · ':'')+(pollution==='unknown'?'污染待核验':pollution==='clean'?'无污染':'忽略污染')+
+      ' · 本队冷却 '+a.gains+' · 剩余 '+Math.floor(Math.max(0,remaining)/60)+'分'+Math.max(0,remaining)%60+'秒',true,battleEvent);
   }
   if(!here || (!t && WildModel.inst.CheckIsWildSync()))return result('等待本人区域',true);
   if(p.baseline){

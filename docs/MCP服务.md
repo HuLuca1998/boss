@@ -113,3 +113,5 @@ node mcp/call.mjs game_party_settings
 1.7.8 起 game_party_configure 的 threshold 设为 0 表示至少一半刷新后开队并清完整轮。1 至 10 为固定建队门槛，低于固定门槛可单打。
 
 1.7.9 起 firstFightSeconds 为入队后首次开打时限（15 至 120 秒，默认 40）。
+
+1.8.1 起 firstFightSeconds 与 nextFightSeconds 分别控制首战和后续首领间隔（各 15 至 120 秒，方案默认各 30 秒）。
