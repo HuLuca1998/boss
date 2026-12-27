@@ -14,6 +14,7 @@ jobs:
           npm ci --prefix mcp
           npm test --prefix mcp
           node mcp/build.mjs
+          node BossAssistant/Tests/party-runtime.cjs
           node BossAssistant/Tests/keyboard-runtime.cjs
           node BossAssistant/Tests/assistance-runtime.cjs
           node BossAssistant/Tests/location-runtime.cjs

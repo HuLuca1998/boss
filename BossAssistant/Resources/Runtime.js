@@ -333,7 +333,7 @@
     var grouped={};
     gameConfig().inst.GetCfg(configTable.field).GetCfgList().forEach(function(f){if(!grouped[f.area])grouped[f.area]={id:f.area,name:L(f.area_name_show),unlocked:WildIdleModel.inst.CheckAreaIsUnlock(f.area),current:f.area===area};});
     var fieldCfg=WildIdleModel.inst.GetCurFieldId() ? WildIdleModel.inst.GetFieldCfg(WildIdleModel.inst.GetCurFieldId()) : null;
-    return {scriptIdentity:'__CODEX_SCRIPT_ID__',runtimeVersion:3,areaBossKey:areaKey,areaBossVersion:1,location:location,areaName:area ? WildIdleModel.inst.GetAreaNameByAreaId(area) : null,fieldName:fieldCfg ? L(fieldCfg.field_name) : null,areas:Object.keys(grouped).map(function(k){return grouped[k];}).sort(function(a,b){return a.id-b.id;}), areaId:area || 0, fieldId:WildIdleModel.inst.GetCurFieldId(), serverTime:now, navigation:navigation ? {areaId:navigation.areaId,bossId:navigation.bossId,insId:navigation.insId,pointId:navigation.pointId,phase:navigation.phase,mode:navigation.mode||'singleRoute',error:navigation.error||null,target:navigation.target,distance:navigation.distance} : null,
+    return {scriptIdentity:'__CODEX_SCRIPT_ID__',runtimeVersion:3,party:typeof partyInfo==="function"?partyInfo():null,areaBossKey:areaKey,areaBossVersion:1,location:location,areaName:area ? WildIdleModel.inst.GetAreaNameByAreaId(area) : null,fieldName:fieldCfg ? L(fieldCfg.field_name) : null,areas:Object.keys(grouped).map(function(k){return grouped[k];}).sort(function(a,b){return a.id-b.id;}), areaId:area || 0, fieldId:WildIdleModel.inst.GetCurFieldId(), serverTime:now, navigation:navigation ? {areaId:navigation.areaId,bossId:navigation.bossId,insId:navigation.insId,pointId:navigation.pointId,phase:navigation.phase,mode:navigation.mode||'singleRoute',error:navigation.error||null,target:navigation.target,distance:navigation.distance} : null,
       isTeleporting:CombatTPMgr.inst.GetIsTPing(), followUid:follow ? follow.GetUid() : null,
       heroPos:hero ? {x:hero.x,y:hero.y,z:hero.z} : null, keyboard:keyboardStatus(), rows:rows};
   }
@@ -342,7 +342,7 @@
   function assistListen(){
     if(assist.listening || typeof EventMgr==='undefined' || typeof ChatDefine==='undefined' || typeof LoginEvent==='undefined')return;
     EventMgr.AddEvent(LoginEvent.OnLoginS2C,assist,function(e){assist.lastLogin={code:e&&e.result,time:Date.now(),token:assist.session+':login:'+(++assist.seq)};if(e && e.result===200104){assist.replacedEvents.push({token:assist.lastLogin.token,time:assist.lastLogin.time});if(assist.replacedEvents.length>20)assist.replacedEvents.shift();}});
-    EventMgr.AddEvent(ChatDefine.ChatEvent.ReceiveOneMsg,assist,function(e){assistMessage(e&&e.data,true);});
+    EventMgr.AddEvent(ChatDefine.ChatEvent.ReceiveOneMsg,assist,function(e){assistMessage(e&&e.data,true);if(typeof partyReceive==="function")partyReceive(e&&e.data);});
     assist.listening=true;
   }
   function assistMessage(m,live){
@@ -1289,7 +1289,11 @@
         slots:now.slots.map(function(s){return {slotId:s.slotId,item:s.stoneItem ? magicStoneItem(s.stoneItem) : null};})};
     }).finally(function(){magicSavePending=false;});
   }
+  /* PARTY_MODULE */
   function dispatch(m) {
+    if(m.op==='partyStatus' || m.op==='partyAction')return partyDiagnostic(m);
+    if(m.op==='partyTick')return partyTick(m);
+    if(m.op==='partyReset'){partyReset();return {reset:true};}
     if(m.op==='readMagicStones')return readMagicStones(m);
     if(m.op==='readMagicStoneEffects')return readMagicStoneEffects();
     if(m.op==='setMagicStoneLoadout')return setMagicStoneLoadout(m);
@@ -1367,6 +1371,7 @@
       return {requested:true,target:b};
     }
     if (m.op === 'stop') {
+      if(m.endParty && typeof partyReset==='function')partyReset();
       targetedAreaBosses={};
       var inWild=locationSnapshot().kind==='wild';
       suspendHunt();if(inWild)changeOwnedAuto(false);
@@ -1389,6 +1394,7 @@
         }catch(err){fail(err);}
       };
       peer.onclose=function(){
+        if(typeof partyReset==="function")partyReset();
         magicSelection=null;magicWaiters.forEach(function(cancel){cancel();});
         try{targetRelease();}catch(e){}targeting.enabled=false;targeting.autoHighest=false;
         assist.redPacketsEnabled=false;assist.fastEnabled=false;

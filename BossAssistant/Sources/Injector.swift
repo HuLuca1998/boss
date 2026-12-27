@@ -114,6 +114,8 @@ final class Injector {
         }
         guard let url=Bundle.main.url(forResource:"Runtime",withExtension:"js") else{throw BridgeFailure(message:"应用脚本资源缺失")}
         var runtime=try String(contentsOf:url,encoding:.utf8)
+        guard let partyURL=Bundle.main.url(forResource:"Party",withExtension:"js") else{throw BridgeFailure(message:"缺少组队脚本")}
+        runtime=runtime.replacingOccurrences(of:"/* PARTY_MODULE */",with:try String(contentsOf:partyURL,encoding:.utf8))
         runtime=runtime.replacingOccurrences(of:"__CODEX_WS_URL__",with:"ws://127.0.0.1:\(port)/game").replacingOccurrences(of:"__CODEX_TOKEN__",with:token).replacingOccurrences(of:"__CODEX_SCRIPT_ID__",with:selection.profile.script)
         let patched=source.replacingOccurrences(of:GameCachePolicy.needle,with:","+runtime+GameCachePolicy.needle)
         try await replace(selection:selection,before:before,after:Data(patched.utf8),original:original)
