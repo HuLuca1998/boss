@@ -1,0 +1,4 @@
+interface:
+  display_name: "勇者联盟刺客木桩测试"
+  short_description: "核验自动战斗与魔石方案，实测站桩或主动伏击伤害并对比结果"
+  default_prompt: "使用 $hero-alliance-dummy-test 测当前刺客套装的单体木桩伤害，核验装备并记录秒伤和双刀覆盖率。"
