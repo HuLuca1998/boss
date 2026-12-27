@@ -929,6 +929,7 @@ import CoreGraphics
                     catch {if error.localizedDescription == "hunt_scene_unavailable" {continue};throw error}
                     self.log("前往 \(self.fieldName(target)) · \(target.name)")
                     var remaining:TimeInterval=target.isAreaBoss ? 600 : 75;var passed=false;var interrupted=false
+                    var recovery=PartyRouteRecovery()
                     var previousGameTime=current.location?.gameTime
                     while remaining>0 && self.isHunting(run) {
                         let started=ProcessInfo.processInfo.systemUptime
@@ -953,6 +954,19 @@ import CoreGraphics
                         guard gate == .ready else{throw BridgeFailure(message:"当前脚本不支持位置检测，请重新注入")}
                         if let row=value.rows.first(where:{$0.id==target.id}),row.status=="cooldown",(row.cdSeconds ?? 0)>0 {
                             passed=true;retry.succeeded(target.id);self.verified+=1;self.log("已核验冷却：\(target.name)");break
+                        }
+                        if self.partyManaged, value.party?.leader == true, !target.isAreaBoss,
+                           value.navigation?.phase != "attacking",
+                           value.rows.contains(where:{$0.id==target.id && $0.status=="ready"}),
+                           recovery.shouldProbe(value.location),
+                           let data=try? await self.bridge.request("exploreState"),
+                           let probe=try? JSONDecoder().decode(PartyRouteProbe.self,from:data), probe.idle,
+                           self.isHunting(run), !self.partyExit, !self.working, !self.targetingEnabled,
+                           self.continuity.reason == nil, self.huntArmed, !self.recoveryLocked,
+                           self.allowsBoss(target,area:area) {
+                            self.log("带队原地停留且无寻路或附近敌人，补发一次前往 "+target.name)
+                            _=try await self.bridge.request("goto",fields:["areaId":area,"bossId":target.bossId,"insId":target.insId,"pointId":target.pointId])
+                            continue
                         }
                         let elapsed=ProcessInfo.processInfo.systemUptime-started
                         if let before=previousGameTime,let after=value.location?.gameTime {

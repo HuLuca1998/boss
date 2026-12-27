@@ -65,3 +65,39 @@ enum HuntLocationGate:Equatable {
 struct AreaBossKey:Codable,Equatable {let itemId:Int;let count:Int;let limit:Int?}
 
 struct BossNavigation:Codable {let bossId:Int;let phase:String;let mode:String?;let error:String?;let distance:Double?}
+
+// A team scene change can discard the native route after goto was accepted.
+struct PartyRouteProbe: Decodable {
+    struct Navigation: Decodable {
+        let singleActive, wholeActive: Bool
+        let target, follow: Present?
+        struct Present: Decodable {}
+    }
+    struct Combat: Decodable { let heroDead: Bool }
+    let navigation: Navigation
+    let combat: Combat
+    let enemies: [Navigation.Present]
+    let locked, nearbyReady: Bool
+    var idle: Bool {
+        nearbyReady && !locked && !combat.heroDead && enemies.isEmpty &&
+        !navigation.singleActive && !navigation.wholeActive &&
+        navigation.target == nil && navigation.follow == nil
+    }
+}
+
+struct PartyRouteRecovery {
+    private var anchor: GamePosition?
+    private var since: Double?
+    private var attempted = false
+
+    mutating func shouldProbe(_ location: GameLocation?) -> Bool {
+        guard !attempted, let pos=location?.heroPos, let time=location?.gameTime else {return false}
+        guard let origin=anchor, let start=since, time >= start,
+              hypot(pos.x-origin.x,pos.z-origin.z) < 1 else {
+            anchor=pos; since=time; return false
+        }
+        guard time-start >= 8000 else {return false}
+        attempted=true
+        return true
+    }
+}

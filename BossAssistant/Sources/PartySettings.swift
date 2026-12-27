@@ -11,6 +11,13 @@ struct PartySettings: Codable, Equatable {
     var idle=true, idleSeconds=60, slow=true, slowMinutes=3
     var idleBan=30, dirtyBan=60, doneBan=20, failedBan=2
 
+    static var farming: Self {
+        var value=Self()
+        value.enabled=true
+        value.observe=false
+        return value
+    }
+
     static func saved() -> Self {
         guard let data=UserDefaults.standard.data(forKey:"partySettings1"),
               let value=try? JSONDecoder().decode(Self.self,from:data) else{return Self()}
@@ -40,6 +47,7 @@ struct PartySettingsView:View {
             Toggle("自动组队",isOn:options.enabled).font(.headline)
             Toggle("仅观察",isOn:options.observe)
             Spacer()
+            Button("套用刷装备方案"){model.partySettings = .farming}
             Button("恢复默认"){model.partySettings=PartySettings()}.disabled(model.running)
         }.disabled(model.running)
         Text("开始自动攻略前选择模式。仅观察时不建队、不发招募、不加入或退出，原有个人攻略照常运行。停止攻略会保留队伍。").font(.caption).foregroundStyle(.secondary)
@@ -50,21 +58,25 @@ struct PartySettingsView:View {
                 Button("退出助手管理的队伍"){model.partyExit=true}.disabled(!model.partyManaged || model.partyExit)
             }
         }
-        Picker("组队设置",selection:$tab){
-            Text("带队").tag(0)
-            Text("找队").tag(1)
-            Text("退队").tag(2)
-            Text("换队间隔").tag(3)
-        }.pickerStyle(.segmented).labelsHidden()
-        VStack(alignment:.leading,spacing:14){
-            switch tab {
-            case 0: hosting
-            case 1: joining
-            case 2: leaving
-            default: limits
-            }
-        }.disabled(model.running && tab==0)
-        Text("带队选项需停止攻略后修改。其他规则即时保存，下次组队检查生效。缩短时限可能立即触发退出。").font(.caption).foregroundStyle(.secondary)
+        Text("刷装备方案会开自由队，在招募频道发一次「装备」后直接打。打完只找最新自由招募，入队跟随。发现污染、队长停滞 60 秒或 3 分钟无进展就退队。").font(.callout)
+        number("最长跟队时间（从入队确认开始）",options.minutes,1...60,"分钟")
+        DisclosureGroup("高级设置") {
+            Picker("组队设置",selection:$tab){
+                Text("带队").tag(0)
+                Text("找队").tag(1)
+                Text("退队").tag(2)
+                Text("换队间隔").tag(3)
+            }.pickerStyle(.segmented).labelsHidden()
+            VStack(alignment:.leading,spacing:14){
+                switch tab {
+                case 0: hosting
+                case 1: joining
+                case 2: leaving
+                default: limits
+                }
+            }.disabled(model.running && tab==0)
+            Text("带队选项需停止攻略后修改。其他规则即时保存，下次组队检查生效。缩短时限可能立即触发退出。").font(.caption).foregroundStyle(.secondary)
+        }
     }
 
     @ViewBuilder var hosting:some View {
@@ -94,7 +106,6 @@ struct PartySettingsView:View {
         number("本人首领即将刷新时停止找队，提前",options.reserve,0...180,step:5)
     }
     @ViewBuilder var leaving:some View {
-        number("最长跟队时间（从入队确认开始）",options.minutes,1...60,"分钟")
         Toggle("到时正在打首领，允许延长",isOn:options.grace)
         if model.partySettings.grace {number("最多延长",options.extra,15...120,step:5)}
         Picker("发现未清污染就退出",selection:options.pollution){

@@ -13,6 +13,24 @@ import Foundation
         assert(HuntLocationGate.evaluate(try! snapshot(kind:"loading"),area:7) == .transition)
         assert(HuntLocationGate.evaluate(try! snapshot(kind:"wild",teleport:true),area:7) == .transition)
         assert(HuntLocationGate.evaluate(try! snapshot(kind:nil),area:7) == .unsupported)
+        var retry=PartyRouteRecovery()
+        func position(_ t:Double,_ x:Double=5)->GameLocation {
+            GameLocation(kind:"wild",name:"测试",sceneType:5,ready:true,gameTime:t,dungeonId:1,heroPos:GamePosition(x:x,y:0,z:0))
+        }
+        assert(!retry.shouldProbe(position(0)))
+        assert(!retry.shouldProbe(position(8000,10)))
+        assert(!retry.shouldProbe(position(100,10)))
+        assert(!retry.shouldProbe(position(8099,10)))
+        assert(retry.shouldProbe(position(8100,10)))
+        assert(!retry.shouldProbe(position(20000,10)))
+        let idle=#"{"navigation":{"singleActive":false,"wholeActive":false,"follow":null,"target":null},"locked":false,"nearbyReady":true,"combat":{"heroDead":false},"enemies":[]}"#
+        func canRetry(_ json:String)throws->Bool {
+            try JSONDecoder().decode(PartyRouteProbe.self,from:Data(json.utf8)).idle
+        }
+        assert(try! canRetry(idle))
+        for change in [("[]","[{}]"),("null","{}"),("false","true"),("true","false")] {
+            assert(try! !canRetry(idle.replacingOccurrences(of:change.0,with:change.1)))
+        }
         let travel=try snapshot(kind:"wild",teleport:true)
         assert(HuntLocationGate.partyLoading(travel,managed:true))
         assert(!HuntLocationGate.partyLoading(travel,managed:false))
