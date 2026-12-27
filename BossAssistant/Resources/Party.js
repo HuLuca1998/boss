@@ -176,6 +176,10 @@ function partyTick(m){
     return {text:text,hold:!!hold,managed:!!active || !!p.returnHome,event:event||'',joins:p.joins,kills:p.kills,
       manual:!!t && !active && !p.pending && !c.observe,resume:resume};
   }
+  // A join may disappear before the first team snapshot. The native dialog
+  // can outlive membership and then block every later create/join.
+  var prior=p.orphanPrompt;
+  p.orphanPrompt=null;
   if(!c.enabled || !partyInfo().compatible || assist.locked || targeting.locked || targeting.enabled ||
     CrossTeamModel.inst.CheckIsInCrossTeam() || typingText())return result('组队暂停 · 操作受限',true);
   var s=snapshot(),here=s.areaId===m.area,free=TeamDefine.FreeTeamInstType;
@@ -223,6 +227,20 @@ function partyTick(m){
     if(q.host)p.skipHost=true;
     else {p.after=Time.GetServerTime();p.bans.set('t'+q.id,now+c.failedBan*60);p.failures++;p.next=now+(p.failures>=c.failures?c.rest:c.gap);}
     return result('组队未确认 · 重新检查',true,'组队未确认');
+  }
+  if(!t && !a && ('IsInTeam' in tm) && !tm.IsInTeam && !WildModel.inst.CheckIsWildSync() &&
+     partyFollowDialog(view) && !view.leftBtn.disabled && !tm.CheckIsForbidTeamOpt() &&
+     typeof view.OnleftBtnClick==='function' && view.OnleftBtnClick===NotifySureView.prototype.OnleftBtnClick){
+    var stale=p.orphanPrompt=prior && prior.view===view && prior.args===view.args &&
+      prior.cancel===view.args.cancelFun && now>=prior.last && now-prior.last<=3 ?
+      prior : {view:view,args:view.args,cancel:view.args.cancelFun,since:now,attempts:0};
+    stale.last=now;
+    if(stale.attempts>=2)return result('跟随提示未关闭 · 请手动关闭',true);
+    if(now-stale.since<3)return result('空队 · 核对跟随提示',true);
+    stale.since=now;stale.attempts++;
+    view.OnleftBtnClick();
+    p.after=Time.GetServerTime();p.doneAt=0;p.checkedAt=0;
+    return result('空队 · 等待提示关闭',true,'空队持续 3 秒 · 请求关闭失效跟随提示');
   }
   // Only a confirmed departure from our own followed team can arm a return.
   if(t)p.returnHome=null;
