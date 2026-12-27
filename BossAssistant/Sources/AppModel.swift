@@ -825,11 +825,17 @@ import CoreGraphics
             }
             try await readSnapshot();try Task.checkCancellation()
             guard isHunting(run),let current=snapshot else{throw CancellationError()}
+            if HuntLocationGate.partyLoading(current,managed:partyManaged) {
+                message="队伍切图中 · 等待同步"
+                try await Task.sleep(nanoseconds:500_000_000)
+                continue
+            }
             if partySettings.enabled && continuity.canResume(now:ProcessInfo.processInfo.systemUptime)
                 && !working && !targetingEnabled && !recoveryLocked && !selectionStopPending
                 && current.location?.kind=="wild" && current.location?.ready==true && current.isTeleporting != true {
                 if try await checkParty(current,area:area,run:run) {
                     currentTarget=nil;currentHuntBoss=nil;huntArmed=false
+                    if partyManaged {continuity.resumed();huntPaused=false}
                     message="自动组队 · 巡检中"
                     try await Task.sleep(nanoseconds:1_000_000_000)
                     continue
@@ -968,6 +974,11 @@ import CoreGraphics
                     }
                 }catch is CancellationError {break}catch{
                     guard self.isHunting(run) else{break}
+                    if self.partyManaged && self.connected && error.localizedDescription=="game_not_ready" {
+                        self.message="队伍切图中 · 等待同步"
+                        try? await Task.sleep(nanoseconds:500_000_000)
+                        continue
+                    }
                     await self.pauseHunt(self.connected ? .unavailable : .connection,text:self.connected ? "游戏暂未就绪 · 任务保持，每3秒检测，60秒后重试" : "游戏连接中断 · 任务保持，每3秒检测，60秒后重试",restartDelay:true)
                     if lastError != error.localizedDescription || Date().timeIntervalSince(lastErrorTime)>30 {
                         self.log("攻略等待恢复：\(error.localizedDescription)");lastError=error.localizedDescription;lastErrorTime=Date()

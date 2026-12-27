@@ -4,9 +4,11 @@
 
 勇者联盟的原生 macOS 辅助工具：检测首领、持续攻略、处理已适配弹窗、记录红包与事件，并提供游戏前台键盘控制。
 
-[下载正式版](https://github.com/HuLuca1998/boss/releases/latest) · [所有版本](https://github.com/HuLuca1998/boss/releases) · [发布与测试流程](docs/发布与更新.md)
+[发布与测试流程](docs/发布与更新.md)
 
 自动攻略期间每 2 小时正常退出并重新打开游戏，主界面显示逐秒重启倒计时。重启后保留区域与首领选择，等待连接、角色及场景就绪后继续；停止攻略取消计时，账号保护、手动移动、附近集火或维护期间延后重启。助手更新保留原倒计时，重启失败 60 秒后重试。
+
+1.7.5 修复自动跟队时队长跨图误触发一分钟恢复等待的问题。
 
 1.7.4 新增可配置自由组队。设置 → 自动组队，默认关闭，首次开启仅观察。停止攻略后取消仅观察才会建队、招募、跟随和退队。只取最新合格招募，默认 15 秒有效、最长跟队 10 分钟。更新后需重新注入。详见 [本机组队接口](docs/MCP服务.md) 和 [验证范围](docs/releases/1.7.4.md)。
 
@@ -24,14 +26,10 @@
 | 芯片 | Apple Silicon，arm64（M 系列）；未提供 Intel 版本 |
 | 游戏 | 勇者联盟 1.16.3，自动识别安装目录与原生/Wrapper 结构；支持 Main-40920、Main-f648a、Main-dda2f、Main-a1c86、Main-d53e2、Main-1b53c、Main-66751、Main-6f10e 与 Main-c25fb 等内置版本，后续热更新需通过本机兼容性检查 |
 | 运行方式 | 原生 SwiftUI 助手 + 本机回环连接，仅修改已适配游戏缓存，不修改游戏 App 签名 |
-| 网络 | 游戏服务器；软件更新需要访问 GitHub 及其下载服务 |
+| 网络 | 游戏服务器；软件只从本机发布目录读取更新 |
 | 权限 | 游戏缓存目录访问；键盘功能需要 macOS 输入监控 |
 
-1.5.2起由 GitHub Actions 使用仓库内加密签名包与独立 Secret 生成固定代码签名。旧签名私钥已丢失，旧版本需手动安装1.5.2完成签名迁移，后续恢复一键更新。当前发布包使用固定代码签名，未使用 Apple Developer ID 签名或公证。已在开发者本机验证；其他 Mac 的首次安装与授权尚未验证。固定签名可以保留同一台 Mac 上后续更新的应用身份，但新机器、系统重置权限或更换证书后仍需重新授权。
-
-不支持 Windows、Linux、Intel Mac，不保证后台或最小化状态下游戏持续运行。游戏本身可能停帧、暂停导航或掉线；助手保留任务不等于游戏后台仍在执行。
-
-1.6.0 新增数据驱动探索接口：按传送石 ID 原生传送、单事件状态与阻碍检查、精确绑定目标的放大镜交互，以及通用有界探索脚本。项目技能位于 `.agents/skills/hero-alliance-exploration`，适用于后续新地图；不依赖地图截图坐标。详见 [探索 API](docs/探索API.md)。
+1.7.5 起使用登录钥匙串中的本机签名身份。本地正式包存放在 `~/Library/Application Support/HeroBossAssistant/Releases`。首次从 1.7.4 及更早版本迁移需手动验签安装，后续使用设置中的一键更新。使用固定自签名证书，未做 Apple Developer ID 公证。
 
 ## 功能
 
@@ -96,7 +94,8 @@ node BossAssistant/Tests/targeting-runtime.cjs
 node BossAssistant/Tests/exploration-runtime.cjs
 node BossAssistant/Tests/magic-stone-runtime.cjs
 node BossAssistant/Tests/magic-stone-actions.cjs
-swiftc BossAssistant/Sources/GameCachePolicy.swift BossAssistant/Tests/GameCachePolicyTests.swift -o /tmp/game-cache-tests
+node BossAssistant/Tests/party-runtime.cjs
+swiftc BossAssistant/Sources/GameCachePolicy.swift BossAssistant/Sources/GameInstallation.swift BossAssistant/Tests/GameCachePolicyTests.swift -o /tmp/game-cache-tests
 /tmp/game-cache-tests BossAssistant/Resources
 zsh scripts/test-update.sh
 zsh scripts/test-update.sh --installer
@@ -104,9 +103,9 @@ zsh scripts/test-update.sh --installer
 
 构建需要 Apple Silicon Mac、Swift 编译工具、脚本指定的 macOS 26.5 SDK，以及登录钥匙串的固定签名证书。构建 SDK 不等于用户运行系统下限，运行下限为 macOS 14。
 
-安装器测试仅操作临时应用副本。GitHub CI 不持有私钥；正式包在签名 Mac 上构建发布。私钥不提交、不上传，证书缺失则拒绝构建。
+安装器测试仅操作临时应用副本。正式包通过 `zsh scripts/release-macos.sh` 在签名 Mac 上构建发布。私钥不提交、不上传，证书缺失则拒绝构建。
 
-完整版本、发布、恢复和本机一键更新步骤见 [发布与更新](docs/发布与更新.md)。规范参考 [HuLuca1998/acpp](https://github.com/HuLuca1998/acpp) 的标签、Release 和“关于与更新”流程，本软件使用原生 Swift 更新器。
+完整版本、发布、恢复和本机一键更新步骤见 [发布与更新](docs/发布与更新.md)。
 
 ### 游戏热更新自动适配
 

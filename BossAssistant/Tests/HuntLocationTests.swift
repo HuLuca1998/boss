@@ -13,6 +13,12 @@ import Foundation
         assert(HuntLocationGate.evaluate(try! snapshot(kind:"loading"),area:7) == .transition)
         assert(HuntLocationGate.evaluate(try! snapshot(kind:"wild",teleport:true),area:7) == .transition)
         assert(HuntLocationGate.evaluate(try! snapshot(kind:nil),area:7) == .unsupported)
+        let travel=try snapshot(kind:"wild",teleport:true)
+        assert(HuntLocationGate.partyLoading(travel,managed:true))
+        assert(!HuntLocationGate.partyLoading(travel,managed:false))
+        assert(HuntLocationGate.partyLoading(try! snapshot(kind:"loading"),managed:true))
+        assert(!HuntLocationGate.partyLoading(try! snapshot(kind:"wild"),managed:true))
+        assert(!HuntLocationGate.partyLoading(try! snapshot(kind:"dungeon"),managed:true))
         // A long dungeon detour retains the original area and only a ready return resumes.
         let sequence=[try snapshot(kind:"wild")]+(0..<100).map{_ in try! snapshot(kind:"dungeon")}+[try snapshot(kind:"wild",ready:false),try snapshot(kind:"wild")]
         let states=sequence.map{HuntLocationGate.evaluate($0,area:7)}

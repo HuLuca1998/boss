@@ -10,25 +10,39 @@ struct AppVersion:Comparable,Equatable {
     }
     static func <(a:Self,b:Self)->Bool{a.parts.lexicographicallyPrecedes(b.parts)}
 }
-struct ReleaseAsset:Decodable {let name:String;let browser_download_url:URL;let size:Int64}
-struct AppRelease:Decodable,Identifiable {
-    let tag_name:String;let body:String?;let html_url:URL;let draft:Bool;let prerelease:Bool;let assets:[ReleaseAsset]
-    var id:String{tag_name}
-    var version:String{String(tag_name.dropFirst())}
-    var archiveName:String{"BossAssistant-\(version)-macos-arm64.zip"}
-    var archive:ReleaseAsset?{assets.first{$0.name==archiveName}}
-    var checksum:ReleaseAsset?{assets.first{$0.name==archiveName+".sha256"}}
+struct AppRelease:Identifiable {
+    let version:String
+    let body:String?
+    let archive:URL
+    let checksum:URL
+    let size:Int64
+    var tag_name:String{"v"+version}
+    var id:String{version}
 }
 enum UpdatePolicy {
-    static let repository="HuLuca1998/boss"
+    static let localRoot=FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Application Support/HeroBossAssistant/Releases",isDirectory:true)
     static let bundleID="local.luca.HeroBossAssistant"
-    static let certificate="3BCD9B3147AFC251112023155B19C6F396AFE4C0"
+    static let certificate="67178F9B8360DCA7AF13C8E450EE6F2709F856AC"
     static let requirement="identifier \"\(bundleID)\" and certificate leaf = H\"\(certificate)\""
-    static func releases(_ list:[AppRelease])->[AppRelease]{
-        list.filter{!$0.draft && !$0.prerelease && $0.tag_name.hasPrefix("v") && AppVersion($0.version) != nil && $0.archive != nil && $0.checksum != nil}.sorted{AppVersion($0.version)! > AppVersion($1.version)!}
-    }
-    static func allowed(_ url:URL,version:String,name:String)->Bool{
-        url.scheme=="https" && url.host=="github.com" && url.user==nil && url.password==nil && url.query==nil && url.fragment==nil && url.path=="/\(repository)/releases/download/v\(version)/\(name)"
+    static func releases(in root:URL=localRoot)throws->[AppRelease] {
+        let fm=FileManager.default
+        if !fm.fileExists(atPath:root.path){return []}
+        func fileSize(_ url:URL)->Int64? {
+            guard let attrs=try? fm.attributesOfItem(atPath:url.path),attrs[.type] as? FileAttributeType == .typeRegular else{return nil}
+            return (attrs[.size] as? NSNumber)?.int64Value
+        }
+        var result=[AppRelease]()
+        for folder in try fm.contentsOfDirectory(at:root,includingPropertiesForKeys:nil,options:.skipsHiddenFiles) {
+            let version=folder.lastPathComponent
+            guard !version.hasPrefix("v"),AppVersion(version) != nil,
+                  (try? fm.attributesOfItem(atPath:folder.path)[.type]) as? FileAttributeType == .typeDirectory else{continue}
+            let archive=folder.appendingPathComponent("BossAssistant-\(version)-macos-arm64.zip")
+            let sum=archive.appendingPathExtension("sha256"),notes=folder.appendingPathComponent("notes.md")
+            guard let size=fileSize(archive),size>0,size<=250_000_000,let length=fileSize(sum),length>0,length<2048 else{continue}
+            let body=(fileSize(notes) ?? .max)<100_000 ? try? String(contentsOf:notes,encoding:.utf8):nil
+            result.append(AppRelease(version:version,body:body,archive:archive,checksum:sum,size:size))
+        }
+        return result.sorted{AppVersion($0.version)! > AppVersion($1.version)!}
     }
     static func checksum(_ text:String,filename:String)->String?{
         let fields=text.trimmingCharacters(in:.whitespacesAndNewlines).split(whereSeparator:{$0.isWhitespace})

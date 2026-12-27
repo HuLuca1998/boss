@@ -47,6 +47,12 @@ struct GameLocation:Codable {
 struct GamePosition:Codable {let x:Double;let y:Double;let z:Double}
 enum HuntLocationGate:Equatable {
     case ready, transition, away, unsupported
+    // Following teleports are routine. Keep the team clock running and recheck
+    // the world before issuing any action, without starting a recovery delay.
+    static func partyLoading(_ snapshot:Snapshot,managed:Bool)->Bool {
+        guard managed,let location=snapshot.location,location.kind != "dungeon" else{return false}
+        return location.kind=="loading" || !location.ready || snapshot.isTeleporting==true
+    }
     static func evaluate(_ snapshot:Snapshot,area:Int)->HuntLocationGate {
         guard let location=snapshot.location else{return .unsupported}
         if location.kind == "dungeon" {return .away}

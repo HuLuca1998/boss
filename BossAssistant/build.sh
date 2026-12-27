@@ -7,11 +7,15 @@ APP_VERSION=${APP_VERSION:-$(<"$ROOT/VERSION")}
 APP_BUILD=${APP_BUILD:-$(<"$ROOT/BUILD_NUMBER")}
 [[ "$APP_VERSION" =~ '^[0-9]+\.[0-9]+\.[0-9]+$' && "$APP_BUILD" =~ '^[0-9]+$' ]] || { print -u2 "版本号无效";exit 1; }
 SIGNING_IDENTITY=$(<"$ROOT/SigningIdentity.txt")
-if ! security find-identity -v -p codesigning | /usr/bin/grep -Fq "$SIGNING_IDENTITY"; then
+if ! security find-identity -p codesigning | /usr/bin/grep -Fq "$SIGNING_IDENTITY"; then
   print -u2 "固定签名证书不可用。请恢复本地签名证书，构建不会退回临时签名。"
   exit 1
 fi
-SDK_PATH=${BOSS_MACOS_SDK:-$(xcrun --sdk macosx --show-sdk-path)}
+DEFAULT_SDK=$(xcrun --sdk macosx --show-sdk-path)
+if [[ -d /Library/Developer/CommandLineTools/SDKs/MacOSX26.5.sdk ]]; then
+  DEFAULT_SDK=/Library/Developer/CommandLineTools/SDKs/MacOSX26.5.sdk
+fi
+SDK_PATH=${BOSS_MACOS_SDK:-$DEFAULT_SDK}
 [[ -d "$SDK_PATH" ]] || { print -u2 "macOS SDK 路径无效";exit 1; }
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources" "$APP/Contents/Helpers"
 swiftc -sdk "$SDK_PATH" -target arm64-apple-macosx14.0 -swift-version 5 -O -parse-as-library "$ROOT"/Sources/*.swift -o "$APP/Contents/MacOS/BossAssistant" -framework SwiftUI -framework AppKit -framework Network -framework CryptoKit
@@ -25,5 +29,6 @@ PLIST
 /usr/libexec/PlistBuddy -c "Set :CFBundleVersion $APP_BUILD" "$APP/Contents/Info.plist"
 codesign --force --sign "$SIGNING_IDENTITY" "$APP/Contents/Helpers/BossAssistantUpdater"
 codesign --force --sign "$SIGNING_IDENTITY" --requirements "=designated => identifier \"local.luca.HeroBossAssistant\" and certificate leaf = H\"$SIGNING_IDENTITY\"" "$APP"
-codesign --verify --deep --strict "$APP"
+codesign --verify --deep --strict -R="certificate leaf = H\"$SIGNING_IDENTITY\"" "$APP"
+codesign --verify --strict -R="certificate leaf = H\"$SIGNING_IDENTITY\"" "$APP/Contents/Helpers/BossAssistantUpdater"
 print "$APP"
