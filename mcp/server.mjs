@@ -11,6 +11,8 @@ export function createServer(game=new GameClient()){
   function register(name,description,inputSchema,op,readOnly=true){
     server.registerTool(name,{description,inputSchema,annotations:{readOnlyHint:readOnly,destructiveHint:false,idempotentHint:readOnly,openWorldHint:false}},safe(async fields=>result(await game.request(op,fields))));
   }
+  register('game_artifact_plans','Read saved artifact plans, active ID and the exact 永恒日常挂机 match. No change.',{},'artifactPlans');
+  register('game_use_idle_artifact','Use only the unique saved 永恒日常挂机 artifact plan when authorized and hunting is stopped. No edits. Check game_artifact_plans if unconfirmed.',{},'useIdleArtifact',false);
   register('game_raid_status','Read live normal and hard raid next stages, daily caps, eligibility, background and controller state.',{},'raidStatus');
   register('game_party_status','Read team IDs, leader sync, follow prompt, controller ownership, map observations and newest eligible free recruitment. No joining or sending.',{},'partyStatus');
   register('game_party_settings','Read current automatic party options, including minutes and ad age.',{},'partySettings');

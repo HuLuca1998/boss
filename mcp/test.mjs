@@ -8,11 +8,11 @@ const game={async request(op,fields){calls.push({op,fields});if(op==='exploreSta
 const server=createServer(game),client=new Client({name:'test',version:'1'});
 const [a,b]=InMemoryTransport.createLinkedPair();await server.connect(a);await client.connect(b);
 try{
- const listed=await client.listTools();assert.equal(listed.tools.length,23);assert(listed.tools.find(t=>t.name==='game_state').annotations.readOnlyHint);assert.equal(listed.tools.find(t=>t.name==='game_move').annotations.readOnlyHint,false);
+ const listed=await client.listTools();assert.equal(listed.tools.length,25);assert(listed.tools.find(t=>t.name==='game_state').annotations.readOnlyHint);assert.equal(listed.tools.find(t=>t.name==='game_move').annotations.readOnlyHint,false);
  assert.equal(listed.tools.find(t=>t.name==='game_magic_stones').annotations.readOnlyHint,true);
  assert.equal((await client.callTool({name:'game_magic_stones',arguments:{section:'catalog'}})).structuredContent.op,'readMagicStones');
  assert.deepEqual(calls.at(-1).fields,{section:'catalog'});
- for(const [name,op,read] of [['game_dummy_sample','dummySample',true],['game_dummy_ambush','dummyAmbush',false]]){
+ for(const [name,op,read] of [['game_artifact_plans','artifactPlans',true],['game_use_idle_artifact','useIdleArtifact',false],['game_dummy_sample','dummySample',true],['game_dummy_ambush','dummyAmbush',false]]){
   assert.equal(listed.tools.find(t=>t.name===name).annotations.readOnlyHint,read);
   assert.equal((await client.callTool({name,arguments:{}})).structuredContent.op,op);
  }

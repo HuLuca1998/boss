@@ -115,3 +115,10 @@ node mcp/call.mjs game_party_settings
 1.7.9 起 firstFightSeconds 为入队后首次开打时限（15 至 120 秒，默认 40）。
 
 1.8.1 起 firstFightSeconds 与 nextFightSeconds 分别控制首战和后续首领间隔（各 15 至 120 秒，方案默认各 30 秒）。
+
+## 1.9.0 神器方案
+
+- `node mcp/call.mjs game_artifact_plans` 只读查询已保存方案、当前使用项及「永恒日常挂机」的精确匹配结果。可用时返回 plans、currentId 和唯一匹配的 targetId。
+- `node mcp/call.mjs game_use_idle_artifact` 仅在获得用户授权且已停止自动攻略和附近集火时调用。目标固定为「永恒日常挂机」。active 表示已经使用，changed 表示切换后已核对。出现 unconfirmed 或断线时先只读查询，不自动重发。其他状态见 text。
+
+自动攻略启动时由助手内部单独执行一次，无需另行调用。

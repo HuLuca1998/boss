@@ -62,7 +62,7 @@ def main():
         raise SystemExit(f"构建目录已存在：{output}；检查旧产物后移走再试")
     run("npm", "ci", "--prefer-offline", "--no-audit", "--no-fund", "--prefix", str(ROOT / "mcp"))
     run("npm", "test", "--prefix", str(ROOT / "mcp"))
-    for test in ["raid-runtime.cjs", "party-runtime.cjs", "keyboard-runtime.cjs", "assistance-runtime.cjs", "location-runtime.cjs", "targeting-runtime.cjs", "exploration-runtime.cjs", "magic-stone-runtime.cjs", "magic-stone-actions.cjs", "exploration-plan.mjs"]:
+    for test in ["artifact-runtime.cjs", "raid-runtime.cjs", "party-runtime.cjs", "keyboard-runtime.cjs", "assistance-runtime.cjs", "location-runtime.cjs", "targeting-runtime.cjs", "exploration-runtime.cjs", "magic-stone-runtime.cjs", "magic-stone-actions.cjs", "exploration-plan.mjs"]:
         run("node", str(APP / "Tests" / test))
     with tempfile.TemporaryDirectory(prefix="boss-restart-tests-") as folder:
         location_tests = str(Path(folder) / "location-tests")

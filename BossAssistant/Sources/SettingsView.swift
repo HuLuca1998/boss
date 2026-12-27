@@ -53,6 +53,9 @@ struct SettingsView:View {
                         Text(model.keyboardInputAllowed ? "输入监控已授权" : "输入监控未授权，键盘控制暂不可用").font(.caption).foregroundStyle(model.keyboardInputAllowed ? Color.secondary : Color.orange)
                         if !model.keyboardInputAllowed {Button("授权键盘控制"){model.requestKeyboardAccess()}}
                         Divider()
+                        Toggle("开始自动攻略时切换到神器方案「永恒日常挂机」",isOn:$model.autoIdleArtifact).disabled(model.running)
+                        if model.autoIdleArtifact { Text(model.artifactStatus).font(.caption).foregroundStyle(.secondary) }
+                        Divider()
                         Toggle("自动攻略时补打普通和困难突袭",isOn:$model.autoRaid).disabled(model.running)
                         Text("每天 05:00 和游戏重连后复查。空队时先挂起普通突袭，再为困难突袭上阵并挑战。突袭期间（含挂起）暂停组队。").font(.caption).foregroundStyle(.secondary)
                         if model.autoRaid { Text(model.raidStatus).font(.caption) }

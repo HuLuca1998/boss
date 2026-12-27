@@ -1325,6 +1325,59 @@
         slots:now.slots.map(function(s){return {slotId:s.slotId,item:s.stoneItem ? magicStoneItem(s.stoneItem) : null};})};
     }).finally(function(){magicSavePending=false;});
   }
+  // Read the same saved plans and selection used by ArtifactPlanView.
+  var idleArtifactName='永恒日常挂机',artifactChanging=false;
+  function artifactPlans(){
+    var model=typeof ArtifactModel!=='undefined' && ArtifactModel.inst;
+    if(!model || typeof model.GetAllPlanIdList!=='function' || typeof model.GetCurPlanId!=='function' ||
+       typeof model.GetPlanName!=='function' || typeof model.CheckPlanIsUsing!=='function' || typeof model.IsPreset!=='function')
+      return {status:'unsupported',text:'当前游戏不支持读取神器方案'};
+    if(model.IsPreset())return {status:'preset',text:'正在编辑预设，保留当前神器方案'};
+    var current=model.GetCurPlanId(),ids=model.GetAllPlanIdList();
+    if(!Array.isArray(ids) || !ids.includes(current) || !model.CheckPlanIsUsing(current))
+      return {status:'waiting',text:'等待神器方案加载'};
+    var plans=ids.map(function(id){return {id:id,name:model.GetPlanName(id),active:model.CheckPlanIsUsing(id)};});
+    var hits=plans.filter(function(plan){return plan.name===idleArtifactName;});
+    var state={currentId:current,plans:plans,targetName:idleArtifactName};
+    if(hits.length!==1)return Object.assign(state,{status:hits.length?'duplicate':'missing',
+      text:hits.length?'挂机神器方案重名，保留当前方案':'未找到「'+idleArtifactName+'」，保留当前方案'});
+    state.targetId=hits[0].id;
+    return Object.assign(state,hits[0].active ?
+      {status:'active',text:'已在使用「'+idleArtifactName+'」'} :
+      {status:'available',text:'可切换到「'+idleArtifactName+'」'});
+  }
+  function useIdleArtifact(m){
+    var state=artifactPlans();
+    if(state.status!=='available')return state;
+    var top=keyboardTopView(),loc=locationSnapshot(),role=PlayerModel.inst.role;
+    if(artifactChanging || !role || !role.id || top.view || top.reason || typingText() ||
+       assist.locked || targeting.enabled || targeting.locked || loc.kind!=='wild' || !loc.ready ||
+       CombatTPMgr.inst.GetIsTPing() || (m.area!=null && WildIdleModel.inst.GetCurAreaId()!==m.area))
+      return {status:'waiting',text:'等待野外场景空闲，暂未切换神器'};
+    if(typeof ArtifactControl==='undefined' || typeof ArtifactControl.inst.artifact_change_plan_c2s!=='function' ||
+       !Number.isSafeInteger(state.targetId) || state.targetId<1 || state.targetId===state.currentId)
+      return {status:'unsupported',text:'神器方案切换不可用'};
+    // Same native action as the normal Use button. Never copy a preset or
+    // change local selection. Only the game's acknowledgement changes it.
+    artifactChanging=true;
+    var roleId=role.id;
+    return new Promise(function(resolve,reject){
+      ArtifactControl.inst.artifact_change_plan_c2s({plan_id:state.targetId});
+      function verify(left){
+        try{
+          if(PlayerModel.inst.role && PlayerModel.inst.role.id===roleId){
+            var live=artifactPlans();
+            if(live.status==='active' && live.currentId===state.targetId)
+              return resolve(Object.assign(live,{status:'changed',text:'已切换并确认「'+idleArtifactName+'」'}));
+            if(left>0 && live.status==='available' && live.targetId===state.targetId && live.currentId===state.currentId)
+              return setTimeout(function(){verify(left-1);},200);
+          }
+          resolve({status:'unconfirmed',text:'神器切换未确认，本轮不重复申请'});
+        }catch(e){reject(e);}
+      }
+      verify(20);
+    }).finally(function(){artifactChanging=false;});
+  }
   // Raid automation. No persistent "done" flag: restarting the game loses background combat.
   var raidSession=null;
   function raidStatus(){
@@ -1443,6 +1496,8 @@
   }
   /* PARTY_MODULE */
   function dispatch(m) {
+    if(m.op==='artifactPlans')return artifactPlans();
+    if(m.op==='useIdleArtifact')return useIdleArtifact(m);
     if(m.op==='raidStatus')return raidStatus();
     if(m.op==='raidTick')return raidTick(m);
     if(m.op==='partyStatus' || m.op==='partyAction')return partyDiagnostic(m);

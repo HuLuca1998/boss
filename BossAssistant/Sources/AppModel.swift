@@ -8,6 +8,39 @@ import CoreGraphics
     @Published var partySettings=PartySettings.saved() {
         didSet {UserDefaults.standard.set(try? JSONEncoder().encode(partySettings),forKey:"partySettings1")}
     }
+    @Published var autoIdleArtifact=UserDefaults.standard.object(forKey:"autoIdleArtifact") as? Bool ?? true {
+        didSet {UserDefaults.standard.set(autoIdleArtifact,forKey:"autoIdleArtifact")}
+    }
+    @Published private(set) var artifactStatus="开始自动攻略时检查神器方案"
+    private var artifactCheckPending=false
+    private var artifactWaitStart:TimeInterval?
+    private struct ArtifactReport:Decodable {let status:String,text:String}
+
+    // Run before both raids and party selection, once per hunt. Only retry
+    // preflight waits, never an issued request or an uncertain response.
+    private func checkStartupArtifact(area:Int,run:Int)async throws -> Bool {
+        guard artifactCheckPending,connected,continuity.canResume(now:ProcessInfo.processInfo.systemUptime) else{return false}
+        if artifactWaitStart==nil {artifactWaitStart=ProcessInfo.processInfo.systemUptime}
+        do {
+            let data=try await bridge.request("useIdleArtifact",fields:["area":area])
+            guard isHunting(run) else{throw CancellationError()}
+            let result=try JSONDecoder().decode(ArtifactReport.self,from:data)
+            artifactStatus=result.text
+            if result.status=="waiting",let start=artifactWaitStart {
+                if ProcessInfo.processInfo.systemUptime-start<8 {
+                    message=result.text
+                    return true
+                }
+                artifactStatus="未等到神器方案可用，保留当前方案"
+            }
+        } catch {
+            guard isHunting(run) else{throw CancellationError()}
+            artifactStatus="神器检查未确认，继续攻略 · "+error.localizedDescription
+        }
+        artifactCheckPending=false
+        log("挂机神器 · "+artifactStatus)
+        return false
+    }
     @Published var autoRaid=UserDefaults.standard.object(forKey:"autoRaid") as? Bool ?? true {
         didSet {UserDefaults.standard.set(autoRaid,forKey:"autoRaid")}
     }
@@ -288,9 +321,9 @@ import CoreGraphics
                 return try await self.bridge.request(op,fields:request)
             }
             let mutation=["exploreClick","exploreFollow","exploreMove","exploreStop","exploreTeleport","exploreInteract"].contains(op)
-            let magicStoneChange=op=="setMagicStoneLoadout"
+            let loadoutChange=op=="setMagicStoneLoadout" || op=="useIdleArtifact"
             if op == "dummySample" { return try JSONEncoder().encode(await self.dummySample()) }
-            if mutation || magicStoneChange || op == "dummyAmbush" {
+            if mutation || loadoutChange || op == "dummyAmbush" {
                 guard !self.dummyMoving else {throw BridgeFailure(message:"木桩移动中")}
                 guard !self.recoveryLocked,!self.working else {throw BridgeFailure(message:"账号保护或维护中，操作暂停")}
                 guard !self.running,!self.targetingEnabled else {throw BridgeFailure(message:"请先停止首领攻略和附近集火")}
@@ -923,6 +956,13 @@ import CoreGraphics
                 await pauseHunt(.account,text:"异地登录频繁 · 任务保留，保护1小时后重试登录")
                 await waitForRecovery();continue
             }
+            if artifactCheckPending {
+                if try await checkStartupArtifact(area:area,run:run) {
+                    try await Task.sleep(nanoseconds:500_000_000)
+                    continue
+                }
+                guard isHunting(run),!working,!selectionStopPending,!targetingEnabled,!recoveryLocked else{continue}
+            }
             if await checkPartyReturn(run:run) {
                 try await Task.sleep(nanoseconds:700_000_000)
                 continue
@@ -1016,6 +1056,8 @@ import CoreGraphics
         UserDefaults.standard.set(area,forKey:"continuousHuntArea")
         flashStart=Date();flashCount=0;plainOrange=0;unknownDrops=0;flashSummary="等待掉落记录"
         manualPartyHold=false;partyResume=nil;partyLeaving=false;partyRecoveryPending=false;partyManaged=false;partyExit=false;partyStatus="等待组队检查"
+        artifactCheckPending=autoIdleArtifact;artifactWaitStart=nil
+        artifactStatus=autoIdleArtifact ? "等待检查神器方案" : "保留当前神器方案"
         nextRaidCheck=0;raidBusy=false
         generation+=1;let run=generation;continuity.start(area:area);huntPaused=false;huntArmed=false;stopPending=false;verified=0;currentTarget=nil
         startRestartSchedule()
