@@ -173,7 +173,7 @@ function partyTick(m){
       gains:active.gains,completed:active.completed,fight:active.fight,sent:active.sent,
       nextPost:active.nextPost,transfer:active.transfer,leaving:active.leaving,
       joins:p.joins,kills:p.kills}):null;
-    return {text:text,hold:!!hold,managed:!!active,event:event||'',joins:p.joins,kills:p.kills,
+    return {text:text,hold:!!hold,managed:!!active || !!p.returnHome,event:event||'',joins:p.joins,kills:p.kills,
       manual:!!t && !active && !p.pending && !c.observe,resume:resume};
   }
   if(!c.enabled || !partyInfo().compatible || assist.locked || targeting.locked || targeting.enabled ||
@@ -224,10 +224,36 @@ function partyTick(m){
     else {p.after=Time.GetServerTime();p.bans.set('t'+q.id,now+c.failedBan*60);p.failures++;p.next=now+(p.failures>=c.failures?c.rest:c.gap);}
     return result('组队未确认 · 重新检查',true,'组队未确认');
   }
+  // Only a confirmed departure from our own followed team can arm a return.
+  if(t)p.returnHome=null;
+  if(p.returnHome){
+    var back=p.returnHome;
+    if(here){
+      p.returnHome=null;p.returnAt=now;p.baseline=partyBaseline();
+      MapModel.inst.RequestBossReviveInfo(m.area);
+      return result('已返回目标区域 · 刷新本人地图',true,'已返回目标区域');
+    }
+    if(now-back.start>45 || back.attempts>=3 && now>=back.next)
+      return result('自动返回未成功 · 请手动返回目标区域',true);
+    if(view || WildModel.inst.CheckIsWildSync() || tm.IsInTeam || now<back.next)
+      return result('等待返回目标区域',true);
+    back.next=now+5;
+    try{
+      var stone=exploreTeleports({areaId:m.area}).nearest;
+      if(!stone || !stone.canTransfer)return result('等待目标区域可用传送石',true);
+      exploreDispatch({op:'exploreTeleport',eventId:stone.eventId});
+      back.attempts++;back.next=now+12;
+      return result('正在返回目标区域',true,'跨区退队后请求返回目标区域');
+    }catch(e){return result('等待原生传送可用 · '+e.message,true);}
+  }
   if(a && !t){
     if(WildModel.inst.CheckIsWildSync())return result('等待返回本人地图',true);
     if(p.unwatch){p.unwatch();p.unwatch=null;}
     p.after=Time.GetServerTime();p.active=null;p.next=now+c.gap;p.doneAt=0;p.returnAt=now;p.baseline=partyBaseline();
+    if(!here && !a.host && a.clicked){
+      p.returnHome={start:now,next:now,attempts:0};
+      return result('已离队 · 准备返回目标区域',true,'已确认离队 · 跨区');
+    }
     MapModel.inst.RequestBossReviveInfo(s.areaId);
     return result('已离队 · 刷新本人地图',true,'已确认离队');
   }
@@ -273,6 +299,7 @@ function partyTick(m){
   }
   if(a && m.exit && !partyFollowDialog(view))return leave('手动退出',c.doneBan,false);
   if(a && !a.host){
+    if(a.clicked && !here)return leave('队长不在目标区域',c.failedBan,false);
     var elapsed=now-a.start,remaining=Math.ceil(c.minutes*60-elapsed);
     var fighting=now-(a.fight||0)<5 && a.hp && a.hp.size;
     if(remaining<=0 && !(c.grace && fighting && remaining> -c.extra))return leave('跟队到时',c.doneBan,false);
@@ -286,7 +313,6 @@ function partyTick(m){
       if(now-(a.lost||a.start)>=c.load)return leave('跟随未生效',c.failedBan,false);
       return result('等待跟随和地图同步',true);
     }
-    if(!here)return leave('队长不在目标区域',c.failedBan,false);
     if(!a.synced){
       a.baseline=partyBaseline();a.synced=true;a.motion=a.lastKill=a.loaded=now;a.refresh=now;a.finished=0;
       MapModel.inst.RequestBossReviveInfo(s.areaId);
