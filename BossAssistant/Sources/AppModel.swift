@@ -961,7 +961,7 @@ import CoreGraphics
                         guard self.isHunting(run),let value=self.snapshot else{break}
                         if !self.allowsBoss(target,area:area) {self.selectionStopPending=true;await self.cancelUnselectedBoss();interrupted=true;break}
                         if self.targetingEnabled {interrupted=true;break}
-                        if self.partyManaged && self.partyExit {interrupted=true;break}
+                        if self.partyManaged && (self.partyExit || value.party?.leader == false) {interrupted=true;break}
                         if target.isAreaBoss,value.areaBossKey?.count==0 {
                             self.log("区域BOSS钥匙已用完，取消当前区域BOSS目标，继续普通首领巡检")
                             _=try await self.bridge.request("assistRun",fields:["avoidNoKeyBoss":true,"huntArea":area,"locked":self.recoveryLocked])

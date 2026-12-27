@@ -5,6 +5,7 @@ new vm.Script(runtime.replace('/* PARTY_MODULE */',()=>source));
 let now=1000,view,team,sync,owner,created,ads=[],calls=[],filter,rows,config;
 class NotifySureView{
  constructor(){this.args={content:'team_061',confirmText:'team_066',cancelText:'team_065',confirmFun(){},cancelFun(){}};this.leftBtn={};this.rightBtn={};}
+ OnleftBtnClick(){calls.push('dismiss');view=null;}
  OnrightBtnClick(){calls.push('follow');view=null;}
 }
 const tm={get MyTeamInfo(){return team;},get IsInTeam(){return !!team;},get ImLeader(){return team?.leader_id==='me';},
@@ -137,3 +138,21 @@ console.log('PASS 30 seconds after each kill, next fight on deadline, prolonged 
 reset();config.firstFightSeconds=20;config.nextFightSeconds=35;follow();map(2);tick(1);
 rows[0].status='cooldown';tick(14);tick(34);assert.equal(calls.length,2);
 assert.match(tick(1).event,/首领间隔 35 秒/);
+// The original leader hands off to someone else while we are still following.
+reset();follow();map(2);tick(2);owner='L3';team.leader_id='L3';
+assert.match(tick().event,/队长切换/);assert.equal(calls.at(-1),'leave');
+team.leader_id='me';tick();assert.equal(calls.filter(x=>x==='leave').length,1);
+team=null;sync=false;assert.match(tick().event,/已确认离队/);
+rows[0].status='cooldown';tick(6);tick(4);ads.push(ad(8));tick();assert.equal(calls.at(-1),'join:8');
+// Missing state must not discard ownership. Remember a switch behind a modal.
+reset();follow();team.leader_id=null;team.team_setting=null;assert(tick().managed);
+team.leader_id='L3';assert(tick().managed);team.team_setting={instance_type:0};view={};
+assert.match(tick().text,/等待可退队/);team.leader_id='me';view=null;
+assert.match(tick().event,/接任队长/);assert.equal(calls.at(-1),'leave');
+reset();follow();team.leader_id='L3';team.team_id='other';tick();assert.equal(calls.length,2);
+reset();request();joined();team.leader_id='L3';assert.match(tick().event,/队长切换/);
+reset();rows[0].status='ready';tick();team={team_id:'mine',leader_id:'me',team_setting:{instance_type:0}};created();tick();
+team.leader_id='someone';assert.match(tick().event,/队长切换/);assert.deepEqual(calls,['create','leave']);
+console.log('PASS same-team leader handoff, missing state, chained transfer, delayed exit, fresh rejoin and hosting');
+reset();request();joined();team.leader_id='L3';view=new NotifySureView();tick();tick();
+assert.deepEqual(calls,['join:2','dismiss','leave']);

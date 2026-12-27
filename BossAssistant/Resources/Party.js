@@ -186,13 +186,14 @@ function partyTick(m){
   if(q){
     if(t){
       p.pending=null;
-      if(now>q.deadline || !t.team_setting || t.team_setting.instance_type!==free || !!tm.ImLeader!==q.host ||
-        (q.host ? q.created!==String(t.team_id) : String(t.team_id)!==q.id || String(t.leader_id)!==q.leader))
+      if(now>q.deadline || !t.team_setting || t.team_setting.instance_type!==free ||
+        (q.host ? q.created!==String(t.team_id) : String(t.team_id)!==q.id))
         return result('队伍变更 · 保留手动队伍',true);
       p.failures=0;
-      a=p.active={id:String(t.team_id),leader:String(t.leader_id),host:q.host,start:now,motion:now,lastKill:now,
+      a=p.active={id:String(t.team_id),leader:q.host?role:q.leader,host:q.host,start:now,motion:now,lastKill:now,
         events:new Map(),ready:new Set(),gains:0,sent:0,nextPost:0,note:'',home:q.home};
       if(!a.host){p.joins++;partyWatch(p);}
+      if(hasNewLeader())return exitOnTransfer();
       return result(a.host?'已创建自由队':'已入队 · 等待跟随',true,a.host?'创建自由队':'加入自由队');
     }
     if(now<q.deadline)return result(q.host?'等待建队确认':'等待入队确认',true);
@@ -208,20 +209,37 @@ function partyTick(m){
     MapModel.inst.RequestBossReviveInfo(s.areaId);
     return result('已离队 · 刷新本人地图',true,'已确认离队');
   }
-  // The same follower team may promote us when its leader leaves. This is
-  // distinct from a team we created or one the player joined manually.
-  if(t && a && !a.host && a.id===String(t.team_id) && t.team_setting &&
-     t.team_setting.instance_type===free && tm.ImLeader && String(t.leader_id)===role){
-    if(a.leaving)return result(now-a.leaving>10?'退队未确认 · 请检查队伍':'等待退队确认',true);
-    return leave('跟队时接任队长',c.doneBan,false);
+  // Keep the original leader for the entire managed membership. Role and
+  // team settings may arrive on different ticks during a transfer.
+  function hasNewLeader(){
+    var id=t && t.leader_id;
+    return !!(a && t && a.id===String(t.team_id) && id!=null && String(id)!=='' &&
+      String(id)!=='0' && a.leader!==String(id));
   }
-  if(t && (!a || a.id!==String(t.team_id) || a.leader!==String(t.leader_id) || a.host!==!!tm.ImLeader ||
-    !t.team_setting || t.team_setting.instance_type!==free)){
+  function exitOnTransfer(){
+    a.transfer=true;
+    // A join can complete during the transfer. Resolve only the verified
+    // native follow prompt so that it cannot permanently block leaving.
+    if(!a.host && !a.dismissed && partyFollowDialog(view) && !tm.CheckIsForbidTeamOpt() &&
+       typeof view.OnleftBtnClick==='function' && view.OnleftBtnClick===NotifySureView.prototype.OnleftBtnClick){
+      a.dismissed=true;view.OnleftBtnClick();
+      return result('队长已切换 · 等待退队',true,'入队时队长已切换');
+    }
+    return leave('队长切换'+(String(t.leader_id)===role?' · 本人接任队长':''),c.doneBan,false);
+  }
+  if(t && (!a || a.id!==String(t.team_id) ||
+    (t.team_setting && t.team_setting.instance_type!=null && t.team_setting.instance_type!==free))){
     if(a)partyReset();
     p.active=null;
     return result('手动队伍或身份变化 · 不自动操作',true);
   }
   if(a && a.leaving)return result(now-a.leaving>10?'退队未确认 · 请检查队伍':'等待退队确认',true);
+  if(t && a){
+    if(hasNewLeader())a.transfer=true;
+    if(!t.team_setting || t.team_setting.instance_type==null)return result('等待队伍信息同步',true);
+    if(a.transfer)return exitOnTransfer();
+    if(a.leader!==String(t.leader_id) || a.host!==!!tm.ImLeader)return result('等待队长身份同步',true);
+  }
   function leave(reason,ban,leader){
     if(view || tm.CheckIsForbidTeamOpt())return result('等待可退队 · '+reason,true);
     if(tm.MyTeamInfo!==t || !a || a.id!==String(t.team_id))return result('队伍变化',true);

@@ -64,7 +64,7 @@ struct PartySettingsView:View {
                 Button("退出助手管理的队伍"){model.partyExit=true}.disabled(!model.partyManaged || model.partyExit)
             }
         }
-        Text("刷装备方案等所选首领至少一半可打再开自由队（无钥匙的区域首领不计），在招募频道发一次「装备」后直接打。打完只找最新自由招募，入队跟随。接任队长或发现污染就退队。入队和每次打完后开始计时，跑图不会重置。").font(.callout)
+        Text("刷装备方案等所选首领至少一半可打再开自由队（无钥匙的区域首领不计），在招募频道发一次「装备」后直接打。打完只找最新自由招募，入队跟随。队长换人（包括转给自己）或发现污染就退队。入队和每次打完后开始计时，跑图不会重置。").font(.callout)
         number("入队后等首战",options.firstFightSeconds,15...120,step:5)
         number("打完后等下一只",options.nextFightSeconds,15...120,step:5)
         number("最长跟队时间（从入队确认开始）",options.minutes,1...60,"分钟")
