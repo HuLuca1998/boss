@@ -5,6 +5,23 @@ import Foundation
    let drop=AssistStatus.EquipmentDrop(item:1,name:"同名装备",count:1,quality:quality,flash:flash,mode:"follow",at:1)
    assert(drop.isFlashOrange==expected)
   }
+  let failure=AssistStatus.Dialog(id:1183,token:"network",kind:"network",canConfirm:true)
+  let replaced=AssistStatus.Dialog(id:1183,token:"other",kind:"replaced",canConfirm:true)
+  let unknown=AssistStatus.Dialog(id:1004,token:"buy",kind:"network",canConfirm:true)
+  let unsafe=AssistStatus.Dialog(id:1183,token:"noRetry",kind:"network",canConfirm:false)
+  var network=NetworkRecovery()
+  for t in 0..<90 {assert(!network.observe(failure,allowed:true,now:Double(t)))}
+  assert(network.observe(failure,allowed:true,now:90))
+  for t in 91..<390 {assert(!network.observe(failure,allowed:true,now:Double(t)))}
+  assert(network.observe(failure,allowed:true,now:390))
+  for interrupted in [nil,replaced,unknown,unsafe,failure] {
+    network=NetworkRecovery()
+    for t in 0..<89 {assert(!network.observe(failure,allowed:true,now:Double(t)))}
+    assert(!network.observe(interrupted,allowed:interrupted?.token != failure.token,now:89))
+    assert(!network.observe(failure,allowed:true,now:91))
+    assert(!network.observe(failure,allowed:true,now:40000))
+  }
+  print("PASS network retry requires 90s continuous confirmation, rate limit, dismissal, opt-out, gap and account guards")
   var p=RecoveryPolicy();p.observe(token:"a",now:0)
   for _ in 0..<100 {p.observe(token:"a",now:40)}
   assert(!p.locked && p.hits.count==1)

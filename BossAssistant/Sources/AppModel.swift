@@ -144,6 +144,9 @@ import CoreGraphics
         return state
     }()
     var recoveryLocked:Bool {recoveryPolicy.locked}
+    @Published private(set) var serverNotice:String?
+    private var networkRecovery=NetworkRecovery()
+    private var restartAdaptUntil:TimeInterval=0
     @Published var autoReconnect=UserDefaults.standard.object(forKey:"autoReconnect") as? Bool ?? true {didSet{UserDefaults.standard.set(autoReconnect,forKey:"autoReconnect")}}
     @Published private(set) var redPacketDelayRange: ClosedRange<Int> = {
         let saved = UserDefaults.standard.array(forKey: "redPacketDelayRange") as? [Int]
@@ -209,6 +212,8 @@ import CoreGraphics
     private var restartSchedule=HuntRestartSchedule()
     var restartDescription:String {
         if scheduledRestartInProgress {return "正在重启游戏 · 保留攻略任务"}
+        if restartRemaining==0 && serverNotice != nil {return "等待服务器重连"}
+        if restartRemaining==0 && partyManaged {return "重启已到时 · 等待离队确认"}
         if restartRemaining==0 {return "重启已到时 · 等待保护、维护或手动操作结束"}
         return String(format:"游戏重启倒计时 %02d:%02d:%02d",restartRemaining/3600,(restartRemaining%3600)/60,restartRemaining%60)
     }
@@ -341,6 +346,9 @@ import CoreGraphics
         }
         bridge.onChange={ [weak self] state in
             guard let self else{return};self.connected=state
+            self.serverNotice=nil
+            _=self.networkRecovery.observe(nil,allowed:false,now:ProcessInfo.processInfo.systemUptime)
+            if state {self.restartAdaptUntil=0}
             self.nextRaidCheck=0;self.raidBusy=false
             self.connectionGeneration+=1
             let connection=self.connectionGeneration
@@ -537,6 +545,14 @@ import CoreGraphics
                 recordReplacement(token:dialog.token,time:Date().timeIntervalSince1970,source:"异地登录提示")
             }
             saveRecoveryPolicy()
+            let network=status.dialog?.kind=="network" && status.dialog.map{[1137,1183].contains($0.id)}==true
+            let notice:String? = !network || recoveryLocked ? nil :
+                !autoReconnect ? "服务器连接失败 · 自动重连已关闭，请在游戏内确认" :
+                status.dialog?.canConfirm==true ? "服务器连接失败 · 等待游戏重连" : "服务器连接失败 · 请在游戏内检查登录提示"
+            if serverNotice != notice {
+                if let notice {log(notice,category:"连接")}
+                serverNotice=notice
+            }
             if !wasLocked && recoveryLocked {log("60秒内第2次异地登录：暂停自动攻击与自动重连，1小时后重试登录",category:"账号保护",data:["时间窗口":"60秒","触发阈值":"2次","自动攻击":"暂停","自动重连":"暂停","恢复方式":"1小时后自动重试，或手动解除"])}
             var fields:[String:Any]=["locked":recoveryLocked,"redPackets":redPacketEnabled,"fastRedPackets":true,"redPacketDelayMinMs":redPacketDelayRange.lowerBound,"redPacketDelayMaxMs":redPacketDelayRange.upperBound,"idleReward":idleRewardEnabled && (!popupOnlyWhileHunting || running),"blankClose":blankCloseEnabled && (!popupOnlyWhileHunting || running),"areaBossBox":areaBossBoxEnabled && running && !huntPaused,"huntArea":continuity.area ?? 0,"avoidNoKeyBoss":running && continuity.reason != .manual && continuity.reason != .away]
             if let session=status.popupSession {fields["popupAck"]=popupAcks[session] ?? 0}
@@ -546,6 +562,13 @@ import CoreGraphics
             guard connected,connectionGeneration==connection else{return}
             let updated=try JSONDecoder().decode(AssistStatus.self,from:result)
             recordPopups(updated)
+            let mayRestart=running && autoReconnect && !working && !recoveryLocked && !targetingEnabled &&
+                !continuity.movementHeld && continuity.reason != .manual && !selectionStopPending &&
+                !UpdateController.shared.installing && network && updated.dialog?.token==status.dialog?.token
+            if networkRecovery.observe(updated.dialog,allowed:mayRestart,now:ProcessInfo.processInfo.systemUptime) {
+                await restartGame(networkRun:generation)
+                return
+            }
             if let exits=updated.noKeyBossExits,exits>(assistNoKeyExits[updated.session] ?? 0) {log("区域BOSS钥匙已用完，已关闭区域战斗并返回普通首领区域",category:"攻略",data:["钥匙数量":"0","攻略任务":"保留","后续":"继续普通首领巡检"])}
             if let exits=updated.noKeyBossExits {assistNoKeyExits=[updated.session:exits]}
             let changes=packetLedger.merge(updated.packets ?? [])
@@ -741,7 +764,9 @@ import CoreGraphics
     private var adaptation=AutoAdaptSchedule()
     private var retryInspectionAfter:Date?
     private var canAutoAdapt:Bool {
-        autoAdapt && !connected && !recoveryLocked && !targetingEnabled && !running &&
+        autoAdapt && !connected && !recoveryLocked && !targetingEnabled &&
+        (!running || (huntPaused && !continuity.movementHeld && continuity.reason != .manual &&
+                      ProcessInfo.processInfo.systemUptime<restartAdaptUntil)) &&
         bridge.port != 0 && injector.gameRunning && !UpdateController.shared.installing
     }
     private func monitorCache()async {
@@ -955,6 +980,10 @@ import CoreGraphics
             if recoveryLocked {
                 await pauseHunt(.account,text:"异地登录频繁 · 任务保留，保护1小时后重试登录")
                 await waitForRecovery();continue
+            }
+            if serverNotice != nil {
+                try await Task.sleep(nanoseconds:500_000_000)
+                continue
             }
             if artifactCheckPending {
                 if try await checkStartupArtifact(area:area,run:run) {
@@ -1170,19 +1199,36 @@ import CoreGraphics
         do {try await injector.openGame();log("已请求打开游戏，等待连接")}
         catch {errorText="打开游戏失败：\(error.localizedDescription)"}
     }
-    func restartGame(recoveringParty run:Int?=nil)async {
+    func restartGame(recoveringParty run:Int?=nil,networkRun:Int?=nil)async {
         guard !working else{return}
         working=true;scheduledRestartInProgress=true
         defer{working=false;scheduledRestartInProgress=false}
-        if running {await pauseHunt(.maintenance,text:run == nil ? "正在手动重启游戏，攻略任务保留" : "已空队但队长场景残留 20 秒 · 重启游戏恢复本人地图")}
+        if let networkRun {
+            let connection=connectionGeneration
+            await pauseHunt(.maintenance,text:"网络重连提示持续 90 秒 · 正在重启游戏，保留攻略任务")
+            guard isHunting(networkRun),connected,autoReconnect,!recoveryLocked,!targetingEnabled,
+                  !continuity.movementHeld,continuity.reason == .maintenance,
+                  let data=try? await bridge.request("assistStatus"),
+                  let state=try? JSONDecoder().decode(AssistStatus.self,from:data),
+                  let dialog=state.dialog,dialog.kind=="network",dialog.canConfirm,[1137,1183].contains(dialog.id),
+                  isHunting(networkRun),connected,connectionGeneration==connection,autoReconnect,!recoveryLocked,!targetingEnabled,
+                  !selectionStopPending,!UpdateController.shared.installing,
+                  !continuity.movementHeld,continuity.reason == .maintenance else{return}
+        } else if running {
+            await pauseHunt(.maintenance,text:run == nil ? "正在手动重启游戏，攻略任务保留" : "已空队但队长场景残留 20 秒 · 重启游戏恢复本人地图")
+        }
         if let run, !isHunting(run) || !partyLeaving || recoveryLocked || targetingEnabled || continuity.movementHeld {return}
         do {
             try await injector.restartGame()
-            if running {restartSchedule.restarted(now:Date());saveRestartDeadline();restartRemaining=restartSchedule.remaining(now:Date())}
+            if running {
+                restartAdaptUntil=ProcessInfo.processInfo.systemUptime+180
+                restartSchedule.restarted(now:Date());saveRestartDeadline();restartRemaining=restartSchedule.remaining(now:Date())
+            }
             if let run,isHunting(run) {
                 partyRecoveryPending=true;partyLeaving=false
                 log("退队切图恢复 · 游戏已重启，等待核验本人地图")
-            } else if run == nil {log("手动重启游戏完成，等待连接与角色恢复")}
+            } else if networkRun != nil {log("断线恢复 · 游戏已重启，等待角色就绪")}
+            else if run == nil {log("手动重启游戏完成，等待连接与角色恢复")}
         } catch {errorText="重启游戏失败：\(error.localizedDescription)"}
     }
     private func startRestartSchedule(){
@@ -1195,13 +1241,14 @@ import CoreGraphics
             while !Task.isCancelled {
                 guard let self,self.running else{return}
                 self.restartRemaining=self.restartSchedule.remaining(now:Date())
-                if self.restartRemaining==0 && !self.raidBusy && !self.partyManaged && !self.working && !self.recoveryLocked && !self.targetingEnabled && !self.continuity.movementHeld {
+                if self.restartRemaining==0 && self.serverNotice==nil && !self.raidBusy && !self.partyManaged && !self.working && !self.recoveryLocked && !self.targetingEnabled && !self.continuity.movementHeld {
                     self.working=true;self.scheduledRestartInProgress=true
                     await self.pauseHunt(.maintenance,text:"定时重启已到时，正在重启游戏；任务保留")
                     // Stop may have been pressed while suspendHunt was awaiting its reply.
                     if self.running && !Task.isCancelled {
                         do {
                             try await self.injector.restartGame()
+                            self.restartAdaptUntil=ProcessInfo.processInfo.systemUptime+180
                             self.restartSchedule.restarted(now:Date())
                             self.log("定时重启游戏完成，等待连接与角色恢复后继续攻略")
                         } catch {
@@ -1221,6 +1268,8 @@ import CoreGraphics
     func stopAttack()async {
         if !scheduledRestartInProgress {restartTask?.cancel();restartTask=nil}
         UserDefaults.standard.removeObject(forKey:"huntRestartDeadline")
+        restartAdaptUntil=0
+        _=networkRecovery.observe(nil,allowed:false,now:ProcessInfo.processInfo.systemUptime)
         savedHuntArea=nil;UserDefaults.standard.removeObject(forKey:"continuousHuntArea")
         selectionStopPending=false;currentHuntBoss=nil
         manualPartyHold=false;partyResume=nil;partyLeaving=false;partyRecoveryPending=false;partyManaged=false;partyExit=false

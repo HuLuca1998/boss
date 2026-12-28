@@ -16,7 +16,7 @@ struct MainView:View {
         HStack(spacing:0){
             VStack(alignment:.leading,spacing:0){
                 HStack(spacing:10){Image(systemName:"scope").font(.system(size:27,weight:.semibold)).foregroundStyle(teal);VStack(alignment:.leading,spacing:3){Text("首领助手").font(.headline);Text("勇者联盟").font(.caption).foregroundStyle(.secondary)}}.padding(22)
-                HStack(spacing:7){Circle().fill(model.connected ? teal : Color.orange).frame(width:7,height:7);Text(model.connected ? "游戏已连接" : "等待游戏连接").font(.caption).foregroundStyle(.secondary)}.padding(.horizontal,24).padding(.bottom,22)
+                HStack(spacing:7){Circle().fill(model.connected && model.serverNotice==nil ? teal : Color.orange).frame(width:7,height:7);Text(model.serverNotice != nil ? "服务器断线" : model.connected ? "游戏已连接" : "等待游戏连接").font(.caption).foregroundStyle(.secondary)}.padding(.horizontal,24).padding(.bottom,22)
                 Text("全部区域").font(.system(size:11,weight:.semibold)).foregroundStyle(.secondary).padding(.horizontal,24).padding(.bottom,10)
                 ScrollView{VStack(spacing:3){ForEach(model.regions){region in
                     Button{model.selectedArea=region.id} label:{HStack(spacing:9){Image(systemName:region.id==model.snapshot?.areaId ? "location.fill" : region.unlocked==false ? "lock" : "map").font(.system(size:12)).foregroundStyle(region.id==model.snapshot?.areaId ? teal : .secondary);Text(region.name).font(.system(size:13));Spacer();if region.id==model.snapshot?.areaId{Text("当前").font(.system(size:10,weight:.medium)).foregroundStyle(teal)}}.padding(.horizontal,12).padding(.vertical,10).background(model.selectedArea==region.id ? teal.opacity(0.12) : Color.clear,in:RoundedRectangle(cornerRadius:8)).contentShape(Rectangle())}.buttonStyle(.plain).accessibilityLabel("区域：\(region.name)")
@@ -83,7 +83,7 @@ struct MainView:View {
                 if !model.connected {Text(model.cacheMessage).font(.caption).foregroundStyle(.secondary).textSelection(.enabled)}
                 HStack(spacing:12){
                     Image(systemName:model.huntPaused ? "pause.circle" : model.running ? "waveform.path" : "checkmark.shield").foregroundStyle(teal)
-                    VStack(alignment:.leading,spacing:5){Text(model.message).font(.system(size:13,weight:.medium));Text(model.running && model.partySettings.enabled ? model.partyStatus : model.running ? "本次已核验 \(model.verified) 个 · 每3秒检测 · 异常60秒重试" : "在游戏内直接寻路 · 不占用鼠标和键盘").font(.caption).foregroundStyle(.secondary)}
+                    VStack(alignment:.leading,spacing:5){Text(model.serverNotice ?? model.message).font(.system(size:13,weight:.medium));Text(model.running && model.partySettings.enabled ? model.partyStatus : model.running ? "本次已核验 \(model.verified) 个 · 每3秒检测 · 异常60秒重试" : "在游戏内直接寻路 · 不占用鼠标和键盘").font(.caption).foregroundStyle(.secondary)}
                     Spacer()
                     if model.running {
                         if model.huntPaused && (!model.manualPartyHold || model.recoveryLocked) {Button{model.resumeHunt()}label:{Label("立即继续",systemImage:"play.fill").padding(.horizontal,8).padding(.vertical,8)}.buttonStyle(.borderedProminent).tint(teal).foregroundStyle(.black).disabled(!model.canResumeHunt).help("跳过60秒等待；确认回到攻略区域后继续，副本或加载期间保留任务。")}

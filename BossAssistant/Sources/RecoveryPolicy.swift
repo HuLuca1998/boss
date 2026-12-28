@@ -41,3 +41,24 @@ struct AssistStatus:Decodable {
     let replacedEvents:[ReplacedEvent]
     let version:Int;let session:String;let locked:Bool;let confirmations:Int;let claimed:Int;let queued:Int;let dialog:Dialog?
 }
+
+// A working local bridge is independent of the game's server connection.
+// Only fresh, repeated observations of the native network Retry dialog
+// qualify for recovery. Never infer a network error from a missing hero.
+struct NetworkRecovery {
+    private var since:TimeInterval?
+    private var lastSeen:TimeInterval?
+    private var nextRestart:TimeInterval=0
+
+    mutating func observe(_ dialog:AssistStatus.Dialog?,allowed:Bool,now:TimeInterval)->Bool {
+        guard allowed,let dialog,dialog.kind=="network",dialog.canConfirm,[1137,1183].contains(dialog.id) else {
+            since=nil;lastSeen=nil;return false
+        }
+        if let lastSeen,now<lastSeen || now-lastSeen>3 {since=nil}
+        lastSeen=now
+        if since==nil {since=now}
+        guard let since,now-since>=90,now>=nextRestart else{return false}
+        nextRestart=now+300
+        return true
+    }
+}

@@ -29,7 +29,7 @@ struct SettingsView:View {
                             Text("游戏热更新").font(.headline)
                             Text(model.compatibility).font(.caption).textSelection(.enabled)
                             Toggle("兼容时自动备份、注入并重启游戏",isOn:$model.autoAdapt).disabled(model.working)
-                            Text("仅在游戏运行且助手未连接时执行，倒计时 15 秒。攻略、集火或账号保护期间暂停。每个版本只自动尝试一次，手动还原后请自行注入。关闭后仍会检查兼容性。").font(.caption).foregroundStyle(.secondary)
+                            Text("仅在游戏运行且助手未连接时执行，倒计时 15 秒。攻略期间仅在助手重启游戏后的 3 分钟内允许适配。集火或账号保护期间暂停。每个版本只自动尝试一次，手动还原后请自行注入。关闭后仍会检查兼容性。").font(.caption).foregroundStyle(.secondary)
                             Divider()
                         }
                         Picker("自动攻略重启间隔",selection:$model.restartIntervalMinutes){
@@ -93,6 +93,7 @@ struct SettingsView:View {
                     } else if page==3 {PartySettingsView(model:model)} else if page==2 {AboutUpdateView()} else {
                         Text("弹窗处理").font(.headline)
                         Toggle("连接服务器失败：自动确认重连",isOn:$model.autoReconnect)
+                        Text("攻略时若网络重试提示持续 90 秒，重启游戏恢复。5 分钟内最多重启一次。").font(.caption).foregroundStyle(.secondary)
                         Toggle("异地登录：自动确认",isOn:$model.replacedConfirmEnabled)
                         Text("60秒内第二次异地登录，暂停自动攻击与自动重连，1小时后重试，也可手动解除；关闭勾选不解除保护。").font(.caption).foregroundStyle(.secondary)
                         if model.recoveryLocked {Button("手动恢复重连"){model.unlockRecovery()}}
