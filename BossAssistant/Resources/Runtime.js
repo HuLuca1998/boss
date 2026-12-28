@@ -374,15 +374,25 @@
     for(var i=0;i<ids.length;i++){var v=UIMgr.inst.GetView(ids[i]);if(v && v.gameObject && v.gameObject.visible && !v.gameObject.destroyed){if(view)return null;view=v;id=ids[i];}}
     if(!view || !view.args)return null;
     var a=view.args,text=String(a.content||'');
-    if(assist.args!==a){assist.args=a;assist.token=assist.session+':'+(++assist.seq);}
     var pipeline=typeof LoginModel!=='undefined' && LoginModel.inst.loginPipeline;
     var step=pipeline && pipeline.defaultFailStep;
     var active=!!(step && pipeline.curSteps && pipeline.curSteps.has(step));
     var retry=active && typeof a.confirmFun==='function' && a.confirmFun.name==='bound Retry' && !a.cancelFun;
     var h5=typeof SDKMgr!=='undefined' && SDKMgr.inst.CheckIsH5ByConfig();
-    var replaced=text==='您的账号已在别处登录' || text==='账号正在别处游戏中，无法退出，本次登录失败，请稍后再试' || (assist.lastLogin && assist.lastLogin.code===200104 && Date.now()-assist.lastLogin.time<90000 && text===L('login_txt_13'));
+    // Correlate a newly observed dialog with the login failure once. The
+    // dialog may stay open for hours. Expiry must not give it a new identity.
+    var login=assist.lastLogin;
+    if(assist.args!==a || assist.dialogText!==text || assist.dialogAction!==a.confirmFun){
+      assist.args=a;assist.token=assist.session+':'+(++assist.seq);assist.dialogText=text;assist.dialogAction=a.confirmFun;
+      assist.dialogFailure=null;
+    }
+    var occupied=text==='账号正在别处游戏中，无法退出，本次登录失败，请稍后再试';
+    if(login && login.code===200104 && Date.now()-login.time<90000 &&
+       (occupied || text==='您的账号已在别处登录' || text===L('login_txt_13')))assist.dialogFailure=login.token;
+    var replaced=occupied || text==='您的账号已在别处登录' ||
+      (assist.dialogFailure && text===L('login_txt_13'));
     var kind=replaced ? 'replaced' : [L('login_txt_14'),L('login_txt_21')].indexOf(text)>=0 ? 'network' : 'unknown';
-    return {id:id,token:replaced && text!=='账号正在别处游戏中，无法退出，本次登录失败，请稍后再试' && assist.lastLogin && assist.lastLogin.code===200104 && Date.now()-assist.lastLogin.time<90000 ? assist.lastLogin.token : assist.token,kind:kind,canConfirm:!!(retry && !h5 && id!==1004),view:view,args:a};
+    return {id:id,token:assist.dialogFailure || assist.token,kind:kind,canConfirm:!!(retry && !h5 && id!==1004),view:view,args:a};
   }
   function assistFastPump(){
     if(!assist.redPacketsEnabled || !assist.fastEnabled || assist.locked || assistDialog())return;

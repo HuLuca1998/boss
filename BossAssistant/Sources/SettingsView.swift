@@ -94,8 +94,12 @@ struct SettingsView:View {
                         Text("弹窗处理").font(.headline)
                         Toggle("连接服务器失败：自动确认重连",isOn:$model.autoReconnect)
                         Text("攻略时若网络重试提示持续 90 秒，重启游戏恢复。5 分钟内最多重启一次。").font(.caption).foregroundStyle(.secondary)
-                        Toggle("异地登录：自动确认",isOn:$model.replacedConfirmEnabled)
-                        Text("60秒内第二次异地登录，暂停自动攻击与自动重连，1小时后重试，也可手动解除；关闭勾选不解除保护。").font(.caption).foregroundStyle(.secondary)
+                        Picker("异地登录",selection:$model.replacementMode) {
+                            Text("手动登录").tag(ReplacementMode.manual)
+                            Text("自动攻略时等 1 小时再登录").tag(ReplacementMode.hourly)
+                            Text("立即重试，频繁时保护 1 小时").tag(ReplacementMode.immediate)
+                        }
+                        Text("延时模式从首次异地登录开始计时。重试后仍提示异地登录，再等 1 小时。立即模式在 60 秒内第 2 次异地登录时暂停 1 小时。自动登录可能使另一台设备下线。").font(.caption).foregroundStyle(.secondary)
                         if model.recoveryLocked {Button("手动恢复重连"){model.unlockRecovery()}}
                         Divider()
                         Toggle("挂机收益：自动领取",isOn:$model.idleRewardEnabled)

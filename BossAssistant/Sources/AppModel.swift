@@ -163,7 +163,19 @@ import CoreGraphics
     }
 
     @Published var redPacketEnabled=UserDefaults.standard.object(forKey:"redPacketEnabled") as? Bool ?? true {didSet{UserDefaults.standard.set(redPacketEnabled,forKey:"redPacketEnabled");Task{[weak self] in guard let self,self.connected,!self.working else{return};await self.pollAssistance()}}}
-    @Published var replacedConfirmEnabled=UserDefaults.standard.object(forKey:"replacedConfirmEnabled") as? Bool ?? true {didSet{UserDefaults.standard.set(replacedConfirmEnabled,forKey:"replacedConfirmEnabled")}}
+    private(set) var replacementVisible=false
+    @Published var replacementMode=ReplacementMode.saved() {
+        didSet {
+            if replacementMode == .hourly && oldValue != .hourly && replacementVisible && !recoveryLocked {
+                recoveryPolicy.beginProtection(now:Date().timeIntervalSince1970)
+                saveRecoveryPolicy();updateRecoveryDeadline()
+                log("当前异地登录提示已进入 1 小时保护",category:"账号保护")
+            }
+            UserDefaults.standard.set(replacementMode.rawValue,forKey:"replacementMode")
+            UserDefaults.standard.set(replacementMode == .immediate,forKey:"replacedConfirmEnabled")
+        }
+    }
+    private var allowReplacementRetry:Bool {replacementMode.permitsRetry(running:running)}
     @Published var areaBossEnabled=UserDefaults.standard.object(forKey:"areaBossEnabled") as? Bool ?? true {didSet{UserDefaults.standard.set(areaBossEnabled,forKey:"areaBossEnabled")}}
     @Published var areaBossBoxEnabled=UserDefaults.standard.object(forKey:"areaBossBoxEnabled") as? Bool ?? true {didSet{UserDefaults.standard.set(areaBossBoxEnabled,forKey:"areaBossBoxEnabled")}}
     private var lastAreaBossKey:AreaBossKey?
@@ -212,7 +224,7 @@ import CoreGraphics
     private var restartSchedule=HuntRestartSchedule()
     var restartDescription:String {
         if scheduledRestartInProgress {return "正在重启游戏 · 保留攻略任务"}
-        if restartRemaining==0 && serverNotice != nil {return "等待服务器重连"}
+        if restartRemaining==0 && serverNotice != nil {return "等待登录恢复"}
         if restartRemaining==0 && partyManaged {return "重启已到时 · 等待离队确认"}
         if restartRemaining==0 {return "重启已到时 · 等待保护、维护或手动操作结束"}
         return String(format:"游戏重启倒计时 %02d:%02d:%02d",restartRemaining/3600,(restartRemaining%3600)/60,restartRemaining%60)
@@ -346,7 +358,7 @@ import CoreGraphics
         }
         bridge.onChange={ [weak self] state in
             guard let self else{return};self.connected=state
-            self.serverNotice=nil
+            self.serverNotice=nil;self.replacementVisible=false
             _=self.networkRecovery.observe(nil,allowed:false,now:ProcessInfo.processInfo.systemUptime)
             if state {self.restartAdaptUntil=0}
             self.nextRaidCheck=0;self.raidBusy=false
@@ -479,8 +491,10 @@ import CoreGraphics
     }
     private func saveRecoveryPolicy(){if let data=try? JSONEncoder().encode(recoveryPolicy){UserDefaults.standard.set(data,forKey:"recoveryPolicy")}}
     private func recordReplacement(token:String,time:TimeInterval,source:String){
-        guard !recoveryLocked,!recoveryPolicy.seen.contains(token) else{return}
-        recoveryPolicy.observe(token:token,now:time);saveRecoveryPolicy()
+        guard !recoveryPolicy.seen.contains(token) else{return}
+        let alreadyWaiting=recoveryLocked
+        recoveryPolicy.observe(token:token,now:time,waitOnFirst:replacementMode == .hourly);saveRecoveryPolicy()
+        guard !alreadyWaiting else{return}
         log("检测到异地登录 · 60秒内第\(recoveryPolicy.hits.count)次",category:"账号保护",data:["错误码":"200104","来源":source,"时间窗口":"60秒","窗口内次数":String(recoveryPolicy.hits.count),"是否锁定":recoveryLocked ? "是" : "否"])
     }
     @Published private(set) var flashSummary="等待掉落记录"
@@ -546,19 +560,32 @@ import CoreGraphics
             }
             saveRecoveryPolicy()
             let network=status.dialog?.kind=="network" && status.dialog.map{[1137,1183].contains($0.id)}==true
-            let notice:String? = !network || recoveryLocked ? nil :
+            let notice:String?
+            replacementVisible=status.dialog?.kind=="replaced"
+            if replacementVisible {
+                if recoveryLocked {notice="异地登录 · 账号保护中"}
+                else if !allowReplacementRetry {notice="异地登录 · 等待手动登录"}
+                else if status.dialog?.canConfirm==true {notice="异地登录 · 等待游戏重试登录"}
+                else {notice="异地登录 · 请检查游戏内登录提示"}
+            } else {
+                notice = !network || recoveryLocked ? nil :
                 !autoReconnect ? "服务器连接失败 · 自动重连已关闭，请在游戏内确认" :
                 status.dialog?.canConfirm==true ? "服务器连接失败 · 等待游戏重连" : "服务器连接失败 · 请在游戏内检查登录提示"
+            }
             if serverNotice != notice {
                 if let notice {log(notice,category:"连接")}
                 serverNotice=notice
             }
-            if !wasLocked && recoveryLocked {log("60秒内第2次异地登录：暂停自动攻击与自动重连，1小时后重试登录",category:"账号保护",data:["时间窗口":"60秒","触发阈值":"2次","自动攻击":"暂停","自动重连":"暂停","恢复方式":"1小时后自动重试，或手动解除"])}
+            if !wasLocked && recoveryLocked {
+                recoveryRemaining=recoveryPolicy.remaining(now:Date().timeIntervalSince1970)
+                let reason=replacementMode == .hourly ? "异地登录" : "60 秒内第 2 次异地登录"
+                log(reason+" · 暂停攻略和自动重连 1 小时",category:"账号保护")
+            }
             var fields:[String:Any]=["locked":recoveryLocked,"redPackets":redPacketEnabled,"fastRedPackets":true,"redPacketDelayMinMs":redPacketDelayRange.lowerBound,"redPacketDelayMaxMs":redPacketDelayRange.upperBound,"idleReward":idleRewardEnabled && (!popupOnlyWhileHunting || running),"blankClose":blankCloseEnabled && (!popupOnlyWhileHunting || running),"areaBossBox":areaBossBoxEnabled && running && !huntPaused,"huntArea":continuity.area ?? 0,"avoidNoKeyBoss":running && continuity.reason != .manual && continuity.reason != .away]
             if let session=status.popupSession {fields["popupAck"]=popupAcks[session] ?? 0}
-            if !recoveryLocked,let dialog=status.dialog,dialog.canConfirm,((dialog.kind=="network" && autoReconnect) || (dialog.kind=="replaced" && replacedConfirmEnabled)){fields["confirmToken"]=dialog.token}
+            if !recoveryLocked,let dialog=status.dialog,dialog.canConfirm,((dialog.kind=="network" && autoReconnect) || (dialog.kind=="replaced" && allowReplacementRetry)){fields["confirmToken"]=dialog.token}
             // A locked idle assistant must remain read-only, including with older injected runtimes.
-            let result = recoveryLocked && wasLocked ? data : try await bridge.request("assistRun",fields:fields)
+            let result = recoveryLocked && wasLocked && status.locked ? data : try await bridge.request("assistRun",fields:fields)
             guard connected,connectionGeneration==connection else{return}
             let updated=try JSONDecoder().decode(AssistStatus.self,from:result)
             recordPopups(updated)
@@ -581,7 +608,7 @@ import CoreGraphics
                 }
             }
             let priorConfirmed=assistConfirmed[updated.session] ?? 0
-            if updated.confirmations>priorConfirmed {log("已通过游戏原有确认按钮触发登录重试",category:"连接",data:["本次会话自动确认次数":String(updated.confirmations),"动作":"调用原有确认按钮","结果":"已触发重试，等待连接与角色恢复"])}
+            if updated.confirmations>priorConfirmed {log(status.dialog?.kind=="replaced" ? "异地登录 · 已触发游戏重试，等待角色恢复" : "已通过游戏原有确认按钮触发登录重试",category:"连接",data:["本次会话自动确认次数":String(updated.confirmations),"动作":"调用原有确认按钮","结果":"已触发重试，等待连接与角色恢复"])}
             assistConfirmed[updated.session]=updated.confirmations
             let previous=assistClaimed[updated.session] ?? 0
             if updated.claimed>previous {log("已核验领取聊天红包 \(updated.claimed-previous) 个（世界/联盟）")}
@@ -599,7 +626,7 @@ import CoreGraphics
             if error.localizedDescription=="unsupported_operation" {
                 assistMessage="当前游戏脚本需更新，重连确认与红包监控尚未启用"
                 if !assistUnsupportedLogged {log(assistMessage);assistUnsupportedLogged=true}
-            } else {assistMessage=recoveryLocked ? "异地登录保护保持，等待手动继续" : "连接恢复与红包监控等待游戏响应"}
+            } else {assistMessage=recoveryLocked ? "异地登录保护保持，等待游戏响应" : "连接恢复与红包监控等待游戏响应"}
         }
     }
     @Published private(set) var recoveryRemaining=0
@@ -610,7 +637,7 @@ import CoreGraphics
         recoveryRemaining=recoveryPolicy.remaining(now:Date().timeIntervalSince1970)
         if resumed || previous != recoveryPolicy.retryAt {saveRecoveryPolicy()}
         if resumed {
-            assistMessage="账号保护已满1小时，正在重试登录"
+            assistMessage=allowReplacementRetry ? "账号保护已满 1 小时，正在核对登录提示" : "账号保护已到期 · 不自动确认异地登录"
             log(assistMessage);recoveryWait?.cancel()
         }
     }
@@ -628,7 +655,10 @@ import CoreGraphics
         return keyboardActive ? "方向键 / WASD / 123 / JKL / Q / ESC 已开启" : "键盘控制等待游戏就绪"
     }
     var assistanceDescription:String {
-        if recoveryLocked {return String(format:"账号保护中 · %02d:%02d:%02d 后重试登录",recoveryRemaining/3600,(recoveryRemaining%3600)/60,recoveryRemaining%60)}
+        if recoveryLocked {
+            let remaining=String(format:"%02d:%02d:%02d",recoveryRemaining/3600,(recoveryRemaining%3600)/60,recoveryRemaining%60)
+            return "账号保护中 · "+remaining+(allowReplacementRetry ? " 后重试登录" : " 后解除保护 · 手动登录")
+        }
         return connected ? assistMessage : "游戏未连接 · 自动重连、红包与弹窗处理等待连接"
     }
     var hasFreshSnapshot:Bool {connected && lastDetected.map{Date().timeIntervalSince($0)<10} == true}
@@ -978,7 +1008,7 @@ import CoreGraphics
                 await waitForRecovery();continue
             }
             if recoveryLocked {
-                await pauseHunt(.account,text:"异地登录频繁 · 任务保留，保护1小时后重试登录")
+                await pauseHunt(.account,text:"异地登录保护中 · 任务保留")
                 await waitForRecovery();continue
             }
             if serverNotice != nil {

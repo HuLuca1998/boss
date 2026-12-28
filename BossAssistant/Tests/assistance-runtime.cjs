@@ -28,8 +28,17 @@ rpc('assistRun',{confirmToken:token,locked:false});assert.equal(confirmations,1)
 now+=11000;open('服务器连接失败，是否重新连接？',function ShowServerListView(){});status=rpc('assistStatus');assert.equal(status.dialog.canConfirm,false,'Identical fallback text with a different action must not be clicked');
 open('购买礼包？');status=rpc('assistStatus');assert.equal(status.dialog.kind,'unknown');rpc('assistRun',{confirmToken:status.dialog.token});assert.equal(confirmations,1);
 events.login({result:200104});open('您的账号已在别处登录');status=rpc('assistStatus');assert.equal(status.dialog.token,status.replacedEvents[0].token,'Error observation and dialog are one occurrence');assert.equal(rpc('assistStatus').replacedEvents.length,1);
+now+=90001;assert.equal(rpc('assistStatus').dialog.token,status.dialog.token,'Holding a dialog past 90 seconds must not create another login event');
+now+=3510000;assert.equal(rpc('assistStatus').dialog.token,status.dialog.token,'One-hour wait keeps the exact dialog');
 rpc('assistRun',{locked:true,confirmToken:status.dialog.token});assert.equal(confirmations,1);assert.equal(socket.last.result.locked,true);socket.onmessage({data:JSON.stringify({id:++id,op:'attackMode'})});assert.equal(socket.last.error,'account_recovery_locked');
 rpc('assistRun',{locked:false,confirmToken:status.dialog.token});assert.equal(confirmations,2);
+events.login({result:200104});open('账号正在别处游戏中，无法退出，本次登录失败，请稍后再试');
+const occupied=rpc('assistStatus').dialog.token;
+assert.notEqual(occupied,status.dialog.token);
+rpc('assistRun',{locked:true,confirmToken:occupied});assert.equal(confirmations,2);
+now+=3600000;assert.equal(rpc('assistStatus').dialog.token,occupied);
+rpc('assistRun',{locked:false,confirmToken:status.dialog.token});assert.equal(confirmations,2);
+rpc('assistRun',{locked:false,confirmToken:occupied});assert.equal(confirmations,3);
 function msg(channel,id,type=1){return {channel_id:channel,session_id:channel===1004?7:0,type:8,message:`${id}|红包|${now/1000+3600}|${type}`}}
 const huge='90071992547409931234';events.chat({data:msg(1000,huge)});events.chat({data:msg(1000,huge)});events.chat({data:msg(1005,'private')});assert.equal(rpc('assistStatus').queued,1);
 now+=200;rpc('assistRun',{redPackets:true});assert.equal(queries,1);assert.equal(grants,0);

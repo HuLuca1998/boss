@@ -9,6 +9,11 @@ struct MainView:View {
     @State private var showEvents=false
     @State private var showSettings=false
     @State private var bossPage=0
+    private var connectionLabel:String {
+        if model.replacementVisible {return "异地登录"}
+        if model.serverNotice != nil {return "服务器断线"}
+        return model.connected ? "游戏已连接" : "等待游戏连接"
+    }
     private var pageCount:Int {max(1,(model.rows.count+19)/20)}
     private var pageRows:[Boss] {Array(model.rows.dropFirst(min(bossPage,pageCount-1)*20).prefix(20))}
     private let teal=Color(red:0.23,green:0.84,blue:0.75)
@@ -16,7 +21,7 @@ struct MainView:View {
         HStack(spacing:0){
             VStack(alignment:.leading,spacing:0){
                 HStack(spacing:10){Image(systemName:"scope").font(.system(size:27,weight:.semibold)).foregroundStyle(teal);VStack(alignment:.leading,spacing:3){Text("首领助手").font(.headline);Text("勇者联盟").font(.caption).foregroundStyle(.secondary)}}.padding(22)
-                HStack(spacing:7){Circle().fill(model.connected && model.serverNotice==nil ? teal : Color.orange).frame(width:7,height:7);Text(model.serverNotice != nil ? "服务器断线" : model.connected ? "游戏已连接" : "等待游戏连接").font(.caption).foregroundStyle(.secondary)}.padding(.horizontal,24).padding(.bottom,22)
+                HStack(spacing:7){Circle().fill(model.connected && model.serverNotice==nil ? teal : Color.orange).frame(width:7,height:7);Text(connectionLabel).font(.caption).foregroundStyle(.secondary)}.padding(.horizontal,24).padding(.bottom,22)
                 Text("全部区域").font(.system(size:11,weight:.semibold)).foregroundStyle(.secondary).padding(.horizontal,24).padding(.bottom,10)
                 ScrollView{VStack(spacing:3){ForEach(model.regions){region in
                     Button{model.selectedArea=region.id} label:{HStack(spacing:9){Image(systemName:region.id==model.snapshot?.areaId ? "location.fill" : region.unlocked==false ? "lock" : "map").font(.system(size:12)).foregroundStyle(region.id==model.snapshot?.areaId ? teal : .secondary);Text(region.name).font(.system(size:13));Spacer();if region.id==model.snapshot?.areaId{Text("当前").font(.system(size:10,weight:.medium)).foregroundStyle(teal)}}.padding(.horizontal,12).padding(.vertical,10).background(model.selectedArea==region.id ? teal.opacity(0.12) : Color.clear,in:RoundedRectangle(cornerRadius:8)).contentShape(Rectangle())}.buttonStyle(.plain).accessibilityLabel("区域：\(region.name)")
