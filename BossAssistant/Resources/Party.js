@@ -439,7 +439,9 @@ function partyTick(m){
   if(!a && !t && partyRaidBusy()){
     var first=!p.raidWait;
     p.raidWait=true;p.doneAt=0;
-    return result('突袭进行中 · 暂停组队',true,first?'突袭进行中 · 暂停组队':'');
+    var progress=typeof raidSession!=='undefined' && raidSession && raidSession.run===m.run &&
+      raidSession.role===role && raidSession.progress;
+    return result((progress||'突袭进行中')+' · 结束后复核首领',true,first?'突袭进行中 · 暂停组队':'');
   }
   // Foreground raids hold the hunt loop, so it may not have ticked at all.
   var raid=typeof raidSession!=='undefined' && raidSession;

@@ -90,6 +90,13 @@ struct PartyRouteRecovery {
     private var since: Double?
     private var attempted = false
 
+    // A team sync can land the leader back in the original field. Only
+    // retry a regional boss from a different field while a key remains.
+    static func allowsRetry(_ boss:Boss, fieldId:Int)->Bool {
+        guard boss.status=="ready" else{return false}
+        return !boss.isAreaBoss || (fieldId>0 && boss.insId != 10000+fieldId && (boss.keyCount ?? 0)>0)
+    }
+
     mutating func shouldProbe(_ location: GameLocation?) -> Bool {
         guard !attempted, let pos=location?.heroPos, let time=location?.gameTime else {return false}
         guard let origin=anchor, let start=since, time >= start,

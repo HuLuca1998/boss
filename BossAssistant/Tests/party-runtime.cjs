@@ -230,8 +230,8 @@ ctx.CombatMgr={inst:{GetBattleBySceneType:()=>({fighting:true,battleData:{world:
 ctx.CombatProcess_WildMgr={inst:{ReturnToWild:()=>calls.push('home')}};
 for(const state of ['holding','lineup','hard','normal']){
  batch(16,8);holding=state==='holding';scene=state==='hard'?6:state==='normal'?4:1;
- ctx.raidSession=state==='lineup'?{active:{}}:null;
- assert.match(step().event,/暂停组队/);step(20);assert.deepEqual(calls,[]);
+ ctx.raidSession=state==='lineup'?{active:{}}:holding?{role:'me',run:1,progress:'普通突袭挂起中 2539/2540'}:null;
+ assert.match(step().event,/暂停组队/);const waitingRaid=step(20);if(holding)assert.match(waitingRaid.text,/2539.2540/);assert.deepEqual(calls,[]);
  assert.throws(()=>debug('create'),/party_raid_busy/);
  holding=false;scene=1;ctx.raidSession=null;
  assert.match(step().event,/复核本人首领/);assert(!calls.length);

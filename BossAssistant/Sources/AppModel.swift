@@ -1176,9 +1176,10 @@ import CoreGraphics
                         if let row=value.rows.first(where:{$0.id==target.id}),row.status=="cooldown",(row.cdSeconds ?? 0)>0 {
                             passed=true;retry.succeeded(target.id);self.verified+=1;self.log("已核验冷却：\(target.name)");break
                         }
-                        if self.partyManaged, value.party?.leader == true, !target.isAreaBoss,
+                        if self.partyManaged, value.party?.leader == true,
                            value.navigation?.phase != "attacking",
-                           value.rows.contains(where:{$0.id==target.id && $0.status=="ready"}),
+                           let live=value.rows.first(where:{$0.id==target.id}),
+                           PartyRouteRecovery.allowsRetry(live,fieldId:value.fieldId),
                            recovery.shouldProbe(value.location),
                            let data=try? await self.bridge.request("exploreState"),
                            let probe=try? JSONDecoder().decode(PartyRouteProbe.self,from:data), probe.idle,

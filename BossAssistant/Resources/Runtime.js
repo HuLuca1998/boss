@@ -1390,6 +1390,39 @@
   }
   // Raid automation. No persistent "done" flag: restarting the game loses background combat.
   var raidSession=null;
+  // Only the two native close-only controls from a raid started by this hunt.
+  // Never use a generic confirm or ESC fallback on another dialog.
+  function raidReturn(p,state,v,ui,now){
+    if(p.heldId && !state.holding){
+      if(!p.resultUntil)p.resultUntil=now+30;
+      if(now>p.resultUntil)p.heldId=null;
+    }
+    if(!v || !keyboardVisible(v.gameObject))return '';
+    if(p.heldId && !state.holding && v===ui.GetView(1197) &&
+       typeof RaidHandUpResultView!=='undefined' && v instanceof RaidHandUpResultView){
+      var d=v.data,btn=v.lingquBtn,handler=v.OnlingquBtnClick;
+      if(!d || !(d.begin_instance>=p.heldId && d.reward_instance>=d.begin_instance) ||
+         d.reward_instance!==WildModel.inst.GetCurRaidInstanceId() ||
+         !keyboardVisible(btn) || btn.disabled || btn.mouseEnabled===false || (btn.label||btn.text)!=='确定' ||
+         handler!==RaidHandUpResultView.prototype.OnlingquBtnClick || typeof handler!=='function' ||
+         typeof BaseView==='undefined' || v.Close!==BaseView.prototype.Close ||
+         !/^OnlingquBtnClick\s*\(\s*\)\s*\{\s*this\.Close\(\s*\)\s*;?\s*\}$/.test(Function.prototype.toString.call(handler)))return '';
+      p.heldId=null;
+      v.OnlingquBtnClick();
+      return '普通突袭 · 已确认通关结算';
+    }
+    if(p.portalUntil && now<=p.portalUntil && v===p.portalPage && v===ui.GetView(1077) &&
+       typeof WildInstanceView!=='undefined' && v instanceof WildInstanceView){
+      var tab=v.dataList && v.instanceScrollView && v.dataList[v.instanceScrollView.selectedIndex];
+      if(!tab)return '';
+      p.portalUntil=0;p.portalPage=null;
+      if((tab.id===625 || tab.id===612) && keyboardDirectBack(v)){
+        v.OncloseBtnClick();
+        return '突袭 · 已返回野外';
+      }
+    }
+    return '';
+  }
   function raidStatus(){
     var w=WildModel.inst,idle=WildIdleModel.inst;
     function progress(hard){
@@ -1411,10 +1444,13 @@
     if(!raidSession || raidSession.role!==role || raidSession.run!==m.run)
       raidSession={role:role,run:m.run,day:day,retry:{}};
     var p=raidSession,a=p.active;
-    if(p.day!==day){p.day=day;p.retry={};}
+    if(p.day!==day){p.day=day;p.retry={};p.heldId=null;}
+    if(p.portalUntil && now>p.portalUntil){p.portalPage=null;p.portalUntil=0;}
     var state=raidStatus(),scene=state.scene,ui=UIMgr.inst,sc=Scene.SceneType;
     function label(x){return (x.next||'?')+'/'+(x.limit||'?');}
     var summary='普通下一关 '+label(state.normal)+(state.holding?' · 挂起中':'')+' · 困难下一关 '+label(state.hard);
+    p.progress=state.holding && state.normal.next && state.normal.limit ?
+      (state.normal.next<=state.normal.limit?'普通突袭挂起中 '+label(state.normal):'普通突袭结算中'):'';
     function result(hold,text,event){return {hold:hold,text:text||summary,event:event||''};}
     function finish(reason,delay){
       p.retry[a.kind]={id:a.id,until:now+delay};p.active=null;
@@ -1424,6 +1460,11 @@
     if(top.reason || assist.locked || targeting.locked || targeting.enabled || typingText() ||
        tm.MyTeamInfo || tm.IsInTeam || WildModel.inst.CheckIsWildSync() || CrossTeamModel.inst.CheckIsInCrossTeam() ||
        (party && (party.active || party.pending || party.returnHome)))return result(false);
+    if(!a && scene===sc.Wild && now && (p.heldId || p.portalUntil>=now) &&
+       locationSnapshot().ready && !CombatTPMgr.inst.GetIsTPing() && WildIdleModel.inst.GetCurAreaId()===m.area){
+      var returned=raidReturn(p,state,v,ui,now);
+      if(returned)return result(true,returned,returned);
+    }
     if(!a && !state.holding && party && (party.baseline || party.hostRetry>Date.now()/1000))return result(false);
     if(!a){
       if(scene!==sc.Wild || v || !locationSnapshot().ready || CombatTPMgr.inst.GetIsTPing() ||
@@ -1473,7 +1514,10 @@
       return result(true,name+' · 等待战斗',name+' · 请求挑战');
     }
     if(!a.hard && state.holding){
-      if(scene===sc.Wild && locationSnapshot().ready)return finish(name+' · 已确认挂起',15);
+      if(scene===sc.Wild && locationSnapshot().ready){
+        if(a.confirmed){p.heldId=a.id;p.resultUntil=0;}
+        return finish(name+' · 已确认挂起',15);
+      }
       if(elapsed<90)return result(true,name+' · 等待返回野外');
     }
     if(scene===(a.hard?sc.HardRaid:sc.Raid)){
@@ -1499,6 +1543,15 @@
     }
     if(scene===sc.Wild && a.battle && locationSnapshot().ready){
       var advanced=state[a.kind].id!==a.id;
+      if(a.hard && advanced){
+        // The game reopens the trial portal on return. Keep polling briefly
+        // before party selection, even when ordinary raids are still held.
+        p.portalPage=ui.GetView(1077);
+        p.portalUntil=p.portalPage ? now+10 : 0;
+        var done=finish(name+' · 进度已更新',3);
+        done.hold=true;
+        return done;
+      }
       return finish(name+(advanced?' · 进度已更新':' · 未推进，稍后重试'),advanced?3:300);
     }
     if(elapsed>180 || (!a.battle && now-a.entered>25))return finish(name+' · 未确认完成',300);

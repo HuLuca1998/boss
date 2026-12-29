@@ -13,6 +13,15 @@ import Foundation
         assert(HuntLocationGate.evaluate(try! snapshot(kind:"loading"),area:7) == .transition)
         assert(HuntLocationGate.evaluate(try! snapshot(kind:"wild",teleport:true),area:7) == .transition)
         assert(HuntLocationGate.evaluate(try! snapshot(kind:nil),area:7) == .unsupported)
+        func regionalRetry(_ field:Int,keys:Int?=1,status:String="ready",kind:String="areaBoss")->Bool {
+            let row=Boss(kind:kind,keyCount:keys,name:"绿龙首领",bossId:1,insId:10036,mapId:1,pointId:3,pointIndex:1,loaded:true,reviveTime:nil,cdSeconds:0,blocked:false,status:status)
+            return PartyRouteRecovery.allowsRetry(row,fieldId:field)
+        }
+        assert(regionalRetry(35))
+        assert(!regionalRetry(36) && !regionalRetry(0))
+        assert(!regionalRetry(35,keys:0) && !regionalRetry(35,keys:nil))
+        assert(!regionalRetry(35,status:"cooldown") && !regionalRetry(35,status:"unknown"))
+        assert(regionalRetry(36,keys:nil,kind:"normal"))
         var retry=PartyRouteRecovery()
         func position(_ t:Double,_ x:Double=5)->GameLocation {
             GameLocation(kind:"wild",name:"测试",sceneType:5,ready:true,gameTime:t,dungeonId:1,heroPos:GamePosition(x:x,y:0,z:0))
