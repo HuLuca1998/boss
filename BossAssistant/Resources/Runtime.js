@@ -674,16 +674,22 @@
     var v=UIMgr.inst.GetView(1276),cfg=v && v.viewVo,d=v && v.data;
     if(!v || !cfg || cfg.name!=='AreaBossResultView' || !d || v.open!==false || !v.gameObject || !v.gameObject.visible || v.gameObject.destroyed)return;
     var owned=targetedAreaBosses[d.ins_id+':'+d.mon_point];
-    if(!owned || owned.areaId!==m.huntArea || Date.now()<owned.at || Date.now()-owned.at>600000)return;
+    var routed=owned && owned.areaId===m.huntArea && Date.now()>=owned.at && Date.now()-owned.at<=600000;
     try{requireHuntScene(m.huntArea);}catch(e){return;}
     popupSnapshot(1276,false);var p=popupRecorder.active[1276];
     if(!p || popupAttempts[p.occurrence] || Date.now()-p.openedAt<2000)return;
+    var returned=false;
+    if(!routed){
+      try{returned=typeof partyReturnBox==='function' && partyReturnBox(v,p,m.huntArea);}catch(e){return;}
+      if(!returned)return;
+    }
     var keyCount=AreaBossModel.inst.GetTodayRewardTimes();
     if(!(keyCount>0))return; // Never use substitute item 3361 or open a purchase page.
     var free=AreaBossModel.inst.GetAreaBossIsNotRewarded(d.ins_id,d.mon_point);
     var btn=free ? v.specialBtn : v.normalBtn,action=free ? 'OnspecialBtnClick' : 'OnnormalBtnClick';
     if(!btn || btn.visible===false || btn.disabled===true || btn.gray===true || typeof v[action]!=='function')return;
-    popupAttempts[p.occurrence]=true;popupLastAction=Date.now();var result='已通过原有按钮请求开箱，等待服务器确认';
+    if(returned)party.returnBox=null;
+    popupAttempts[p.occurrence]=true;popupLastAction=Date.now();var result=returned?'跟队返回后请求开箱，等待服务器确认':'已通过原有按钮请求开箱，等待服务器确认';
     try{v[action]();}catch(e){result='开箱请求失败，等待人工检查';}
     popupQueue({eventId:assist.session+':popup-event:'+(++popupRecorder.sequence),occurrenceId:p.occurrence,phase:'handled',capturedAt:Date.now(),viewId:1276,viewName:cfg.name,title:p.info.title,body:p.info.body,data:{action:action,rule:'areaBossBox',result:result,keyBefore:keyCount,keyItemId:AreaBossModel.inst.boxKeyItemId,insId:d.ins_id,pointId:d.mon_point,free:free,confirmation:'Request only; award must be confirmed by server Open_Reward_Box event'}});
   }

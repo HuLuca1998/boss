@@ -133,7 +133,7 @@ function partyRecruit(p,a,c,now){
   if(!text || /[#\r\n]/.test(text) || text.length>30){a.note='招募文案无效';return;}
   if(a.checked!==text){
     if(a.checking===text)return;
-    a.checking=text;a.note='检查招募文案';
+    a.checking=text;a.checkStarted=now;a.note='检查招募文案';
     // Asynchronous filter only records the verdict. Sending requires a new authorized tick.
     BadWordFilter.CheckOrFilterWords(text,function(blocked){
       if(party!==p || p.active!==a || a.checking!==text)return;
@@ -212,10 +212,29 @@ function partyReturnProbe(m){
   }
   return {waiting:true,elapsed:elapsed,event:event,restart:elapsed>=20 && !event};
 }
+// The game can award a regional boss box just after returning from a followed
+// team. Keep this receipt separate from goto ownership and consume it once.
+function partyReturnBox(view,popup,area){
+  var p=party,r=p && p.returnBox,d=view && view.data;
+  if(!r || !d || !popup || popup.view!==view || p.active || p.pending || p.returnHome ||
+     r.area!==area || p.role!==String(PlayerModel.inst.role.id) ||
+     popup.openedAt<r.at || Date.now()-r.at>30000 || Date.now()<r.at ||
+     TeamModel.inst.MyTeamInfo || TeamModel.inst.IsInTeam || WildModel.inst.CheckIsWildSync() ||
+     CrossTeamModel.inst.CheckIsInCrossTeam() || partyRaidBusy() || typingText() ||
+     keyboardTopView().view!==view || WildIdleModel.inst.GetCurFieldId()!==r.field ||
+     WildIdleModel.inst.GetInsIdByFieldId(r.field)!==d.ins_id ||
+     !r.points.includes(d.ins_id+'-'+d.mon_point))return false;
+  return true;
+}
 function partyTick(m){
   var c=m.config,now=Date.now()/1000,tm=TeamModel.inst,t=tm.MyTeamInfo,role=String(PlayerModel.inst.role.id);
   if(!party || party.role!==role || party.run!==m.run)partySession(role).run=m.run;
   var polling=false,p=party,a=p.active,q=p.pending,view=keyboardTopView().view;
+  if(p.blockingBox!==view)p.blockingBox=null;
+  if(p.returnBox){
+    if(t || a || q || !c.enabled || c.observe || m.exit || now*1000-p.returnBox.at>30000)p.returnBox=null;
+    else p.returnBox.points=p.returnBox.points.filter(function(id){return m.selected.includes(id);});
+  }
   function result(text,hold,event){
     var active=p.active;
     var resume=active?JSON.stringify({role:role,run:m.run,area:m.area,id:active.id,leader:active.leader,
@@ -336,6 +355,11 @@ function partyTick(m){
     if(!here && !a.host && a.clicked){
       p.returnHome={start:now,next:now,attempts:0};
       return result('已离队 · 准备返回目标区域',true,'已确认离队 · 跨区');
+    }
+    if(here && !a.host && a.clicked && a.synced && a.leaving && !m.exit && !view && s.fieldId){
+      var points=rows.filter(function(b){return b.kind==='areaBoss' && b.keyCount>0 && b.status!=='blocked';})
+        .map(function(b){return b.insId+'-'+b.pointId;});
+      if(points.length)p.returnBox={area:s.areaId,field:s.fieldId,at:Date.now(),points:points};
     }
     MapModel.inst.RequestBossReviveInfo(s.areaId);
     return result('已离队 · 刷新本人地图',true,'已确认离队');
@@ -475,15 +499,25 @@ function partyTick(m){
     p.doneAt=0;
     if(a){
       var sentBefore=a.sent;
+      if(!a.sent && c.publish && c.host && ready.length>=need && now-a.start<12 &&
+         view && view.viewVo && view.viewVo.id===1277 && view.viewVo.name==='AreaBossRebornView')
+        return result('等待复活后招募',true);
       if(!view && !tm.CheckIsForbidTeamOpt()){
         if(ready.length>=need)partyRecruit(p,a,c,now);
-        if(a.checking && !a.checked && a.note==='检查招募文案' && now-a.start<3)return result(a.note,true);
+        if(a.checking && !a.checked && a.note==='检查招募文案' && now-a.checkStarted<3)return result(a.note,true);
       }
       return result('带队中 · '+(a.note||'自由队'),false,a.sent>sentBefore?a.note+' · 可打 '+ready.length+' 个':'');
     }
     if(c.host && ready.length>=need && now<p.hostRetry)
       return result('本人可打 '+ready.length+'/'+eligible.length+' · '+Math.ceil(p.hostRetry-now)+' 秒后重试建队',true);
-    if(c.host && ready.length>=need && (view || tm.IsInTeam || tm.CheckIsForbidTeamOpt()))return result('等待允许创建自由队',true);
+    if(c.host && ready.length>=need && (view || tm.IsInTeam || tm.CheckIsForbidTeamOpt())){
+      if(view && view.viewVo && view.viewVo.id===1276){
+        var firstBox=p.blockingBox!==view;
+        p.blockingBox=view;
+        return result('区域首领宝箱待处理 · 暂缓建队',true,firstBox?'区域首领宝箱待处理 · 暂缓建队':'');
+      }
+      return result('等待允许创建自由队',true);
+    }
     if(c.host && ready.length>=need){
       if(!p.listen){
         p.createdHandler=function(){

@@ -87,6 +87,43 @@ function batch(count,ready){
  rows=Array.from({length:count},(_,i)=>({...rows[0],pointId:i+2,status:i<ready?'ready':'cooldown',cdSeconds:i<ready?0:(i-ready+1)*20}));
 }
 function step(delta=0){now+=delta;return ctx.partyTick({config,run:1,selected:rows.map(b=>b.insId+'-'+b.pointId),area:10});}
+// Replay the 05:21 departure, then the 1276 result arriving nine seconds later.
+{
+ const handle=runtime.slice(runtime.indexOf('function handleAreaBossBox('),runtime.indexOf('function avoidEmptyKeyBoss('));
+ vm.runInNewContext(handle,ctx);
+ let keys=3,requests=0;
+ Object.assign(ctx,{popupLastAction:0,popupRecorder:{active:{}},popupAttempts:{},targetedAreaBosses:{},
+   assistDialog:()=>null,popupSnapshot(){},popupQueue(){},requireHuntScene(){},
+   AreaBossModel:{inst:{GetTodayRewardTimes:()=>keys,GetAreaBossIsNotRewarded:()=>false}}});
+ ctx.WildIdleModel.inst.GetCurFieldId=()=>1;
+ function depart(){
+   reset();follow();map(2);tick(600);assert.equal(calls.at(-1),'leave');
+   team=null;sync=false;
+   rows.push({kind:'areaBoss',insId:1,pointId:701,keyCount:3,status:'cooldown'});
+   assert.match(step(1).event,/已确认离队/);
+   now+=9;
+   view={viewVo:{id:1276,name:'AreaBossResultView'},gameObject:{visible:true},open:false,
+     data:{ins_id:1,mon_point:701},normalBtn:{visible:true},OnnormalBtnClick(){requests++}};
+   ctx.popupRecorder.active[1276]={view,openedAt:now*1000,occurrence:'fresh',info:{}};
+   now+=3;
+ }
+ const box=(enabled=true)=>ctx.handleAreaBossBox({areaBossBox:enabled,huntArea:10});
+ depart();assert.match(step().event,/宝箱待处理/);assert.equal(step().event,'');
+ box(false);keys=0;box();keys=3;view.data.mon_point=702;box();view.data.mon_point=701;
+ joined();box();team=null;assert.equal(requests,0);
+ box();assert.equal(requests,1);now+=4;ctx.popupRecorder.active[1276].occurrence='duplicate';box();
+ assert.equal(requests,1,'one key request per confirmed return');
+ ctx.popupAttempts={};ctx.popupLastAction=0;
+ depart();now+=20;box();depart();tick();box(); // selection removed
+ depart();ctx.popupRecorder.active[1276].openedAt-=15000;box();
+ depart();ctx.partyReset();box();assert.equal(requests,1,'expired, deselected, stale and unrelated boxes are left alone');
+ console.log('PASS scoped follow-return box, selected point, setting, keys, stale popup, membership and single request');
+}
+batch(16,8);step();team={team_id:'mine',leader_id:'me',team_setting:{instance_type:0},agent_list:[{}]};created();step();
+view={viewVo:{id:1277,name:'AreaBossRebornView'}};
+assert.match(step(1).text,/复活后招募/);view=null;assert(step(9).hold);filter(false);
+assert(!step(1).hold);assert.deepEqual(calls,['create','send:装备']);
+console.log('PASS first recruitment after regional respawn and asynchronous text check');
 batch(16,7);assert(step().hold);assert(step(3).hold);assert.deepEqual(calls,[]);
 rows[7].status='ready';rows.push({...rows[0],pointId:123,kind:'areaBoss',keyCount:0},{...rows[0],pointId:124,status:'blocked'});
 step();assert.deepEqual(calls,['create']);
