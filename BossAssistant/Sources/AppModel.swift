@@ -222,10 +222,12 @@ import CoreGraphics
     @Published private(set) var scheduledRestartInProgress=false
     private var restartTask:Task<Void,Never>?
     private var restartSchedule=HuntRestartSchedule()
+    @Published private var restartRaidGuard=RestartRaidGuard()
     var restartDescription:String {
         if scheduledRestartInProgress {return "正在重启游戏 · 保留攻略任务"}
         if restartRemaining==0 && serverNotice != nil {return "等待登录恢复"}
         if restartRemaining==0 && partyManaged {return "重启已到时 · 等待离队确认"}
+        if restartRemaining==0 && (raidBusy || restartRaidGuard.waiting) {return "重启已到时 · 等待突袭结算"}
         if restartRemaining==0 {return "重启已到时 · 等待保护、维护或手动操作结束"}
         return String(format:"游戏重启倒计时 %02d:%02d:%02d",restartRemaining/3600,(restartRemaining%3600)/60,restartRemaining%60)
     }
@@ -1262,8 +1264,24 @@ import CoreGraphics
             else if run == nil {log("手动重启游戏完成，等待连接与角色恢复")}
         } catch {errorText="重启游戏失败：\(error.localizedDescription)"}
     }
+    private var scheduledRestartAllowed:Bool {
+        running && !Task.isCancelled && restartRemaining==0 && serverNotice==nil &&
+        !raidBusy && !partyManaged && !working && !recoveryLocked && !targetingEnabled &&
+        !continuity.movementHeld && !UpdateController.shared.installing
+    }
+    private func raidAllowsRestart() async -> Bool {
+        guard connected else {return true}
+        let run=generation
+        let status=try? await bridge.request("raidStatus")
+        guard isHunting(run),connected,scheduledRestartAllowed else {return false}
+        let wasWaiting=restartRaidGuard.waiting
+        let wait=restartRaidGuard.shouldWait(status:status,now:ProcessInfo.processInfo.systemUptime,autoRaid:autoRaid)
+        if restartRaidGuard.waiting && !wasWaiting {log("定时重启已到时，等待突袭结算后再重启")}
+        return !wait
+    }
     private func startRestartSchedule(){
         restartTask?.cancel()
+        restartRaidGuard=RestartRaidGuard()
         let saved=UserDefaults.standard.object(forKey:"huntRestartDeadline") as? Date
         restartSchedule.start(now:Date(),savedDeadline:saved,interval:TimeInterval(restartIntervalMinutes*60))
         saveRestartDeadline()
@@ -1272,7 +1290,7 @@ import CoreGraphics
             while !Task.isCancelled {
                 guard let self,self.running else{return}
                 self.restartRemaining=self.restartSchedule.remaining(now:Date())
-                if self.restartRemaining==0 && self.serverNotice==nil && !self.raidBusy && !self.partyManaged && !self.working && !self.recoveryLocked && !self.targetingEnabled && !self.continuity.movementHeld {
+                if self.scheduledRestartAllowed,await self.raidAllowsRestart(),self.scheduledRestartAllowed {
                     self.working=true;self.scheduledRestartInProgress=true
                     await self.pauseHunt(.maintenance,text:"定时重启已到时，正在重启游戏；任务保留")
                     // Stop may have been pressed while suspendHunt was awaiting its reply.
