@@ -31,7 +31,29 @@ import Foundation
         assert(!retry.shouldProbe(position(100,10)))
         assert(!retry.shouldProbe(position(8099,10)))
         assert(retry.shouldProbe(position(8100,10)))
+        retry.markRetried()
         assert(!retry.shouldProbe(position(20000,10)))
+        var busy=PartyRouteRecovery()
+        assert(!busy.shouldProbe(position(0)))
+        assert(busy.shouldProbe(position(8000))) // first observation unavailable
+        assert(!busy.shouldProbe(position(15999)))
+        assert(busy.shouldProbe(position(16000))) // still busy
+        assert(!busy.shouldProbe(position(18000,9)))
+        assert(!busy.shouldProbe(position(24000,9)))
+        assert(busy.shouldProbe(position(26000,9)))
+        assert(!busy.shouldProbe(position(64000,9)))
+        var transferRetry=PartyRouteRecovery()
+        assert(!transferRetry.shouldProbe(position(0)))
+        transferRetry.resetPosition()
+        assert(!transferRetry.shouldProbe(position(10000)))
+        assert(transferRetry.shouldProbe(position(18000)))
+        assert(transferRetry.shouldProbe(position(26000)))
+        transferRetry.markRetried()
+        assert(!transferRetry.shouldProbe(position(34000)))
+        var regional=PartyRouteRecovery()
+        assert(!regional.shouldProbe(position(0),regional:true))
+        assert(regional.shouldProbe(position(8000),regional:true))
+        assert(!regional.shouldProbe(position(16000),regional:true))
         let idle=#"{"navigation":{"singleActive":false,"wholeActive":false,"follow":null,"target":null},"locked":false,"nearbyReady":true,"combat":{"heroDead":false},"enemies":[]}"#
         func canRetry(_ json:String)throws->Bool {
             try JSONDecoder().decode(PartyRouteProbe.self,from:Data(json.utf8)).idle
@@ -48,7 +70,19 @@ import Foundation
         """#
         let point = #"{"kind":"normal","uid":10033501,"name":"深渊领主","bossId":703301,"insId":10033,"mapId":1361,"pointId":501,"pointIndex":0,"loaded":true,"status":"ready"}"#
         let boss=try JSONDecoder().decode(Boss.self,from:Data(point.utf8))
+        var refresh=PartyRouteRecovery()
+        var areaBoss=boss;areaBoss.kind="areaBoss"
+        assert(!refresh.shouldRefresh(areaBoss,elapsed:75))
+        assert(!refresh.shouldRefresh(boss,elapsed:14.9))
+        assert(refresh.shouldRefresh(boss,elapsed:15))
+        assert(!refresh.shouldRefresh(boss,elapsed:60))
+        print("PASS: bounded stationary rechecks, one route retry, one late cooldown refresh and regional guards")
         let original=try JSONDecoder().decode(PartyRouteProbe.self,from:Data(stuck.utf8))
+        assert(original.canRetry(boss,at:original.location))
+        let cleared=stuck.replacingOccurrences(of:#""follow":\{[^\n]+?\}\},"eventId""#,with:#""follow":null,"eventId""#,options:.regularExpression)
+        let emptyRoute=try JSONDecoder().decode(PartyRouteProbe.self,from:Data(cleared.utf8))
+        assert(emptyRoute.idle && emptyRoute.canRetry(boss,at:original.location))
+        assert(!emptyRoute.canRetry(boss,at:position(10000)))
         assert(!original.idle && original.staleBossMarker(for:boss,at:original.location))
         assert(!original.staleBossMarker(for:boss,at:nil))
         for (old,new) in [
@@ -64,6 +98,7 @@ import Foundation
             let sample=stuck.replacingOccurrences(of:old,with:new)
             assert(sample != stuck)
             let probe=try JSONDecoder().decode(PartyRouteProbe.self,from:Data(sample.utf8))
+            assert(!probe.canRetry(boss,at:original.location))
             assert(!probe.staleBossMarker(for:boss,at:original.location))
         }
         for (old,new) in [("normal","areaBoss"),("ready","cooldown"),("10033501","null")] {

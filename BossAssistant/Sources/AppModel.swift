@@ -1202,7 +1202,8 @@ import CoreGraphics
                     do {_=try await self.bridge.request("goto",fields:["areaId":area,"bossId":target.bossId,"insId":target.insId,"pointId":target.pointId])}
                     catch {if error.localizedDescription == "hunt_scene_unavailable" {continue};throw error}
                     self.log("前往 \(self.fieldName(target)) · \(target.name)")
-                    var remaining:TimeInterval=target.isAreaBoss ? 600 : 75;var passed=false;var interrupted=false
+                    let budget:TimeInterval=target.isAreaBoss ? 600 : 75
+                    var remaining=budget;var passed=false;var interrupted=false
                     var recovery=PartyRouteRecovery()
                     var previousGameTime=current.location?.gameTime
                     while remaining>0 && self.isHunting(run) {
@@ -1224,26 +1225,41 @@ import CoreGraphics
                         }
                         let gate=HuntLocationGate.evaluate(value,area:area)
                         if self.working || !self.huntArmed || self.continuity.reason != nil || gate == .away {interrupted=true;break}
-                        if gate == .transition {previousGameTime=value.location?.gameTime;continue}
+                        if gate == .transition {
+                            recovery.resetPosition()
+                            previousGameTime=value.location?.gameTime;continue
+                        }
                         guard gate == .ready else{throw BridgeFailure(message:"当前脚本不支持位置检测，请重新注入")}
                         if let row=value.rows.first(where:{$0.id==target.id}),row.status=="cooldown",(row.cdSeconds ?? 0)>0 {
                             passed=true;retry.succeeded(target.id);self.verified+=1;self.log("已核验冷却：\(target.name)");break
                         }
-                        if self.partyManaged, value.party?.leader == true,
-                           value.navigation?.phase != "attacking",
-                           let live=value.rows.first(where:{$0.id==target.id}),
-                           PartyRouteRecovery.allowsRetry(live,fieldId:value.fieldId),
-                           recovery.shouldProbe(value.location),
-                           let data=try? await self.bridge.request("exploreState"),
-                           let probe=try? JSONDecoder().decode(PartyRouteProbe.self,from:data),
-                           probe.idle || probe.staleBossMarker(for:live,at:value.location),
-                           self.isHunting(run), self.partyManaged, !self.partyExit, !self.working, !self.targetingEnabled,
-                           self.continuity.reason == nil, self.huntArmed, !self.recoveryLocked,
-                           self.allowsBoss(target,area:area) {
-                            let reason=probe.idle ? "带队原地停留且无寻路或附近敌人" : "带队切图后仅剩当前首领标记，角色未移动"
-                            self.log(reason+"，补发一次前往 "+target.name)
-                            _=try await self.bridge.request("goto",fields:["areaId":area,"bossId":target.bossId,"insId":target.insId,"pointId":target.pointId])
-                            continue
+                        if self.partyManaged, value.party?.leader == true, !self.partyExit, !self.recoveryLocked,
+                           !self.selectionStopPending, recovery.shouldRefresh(target,elapsed:budget-remaining) {
+                            if (try? await self.bridge.request("refresh")) != nil {
+                                self.refreshTime=Date()
+                                self.log("带队等待超过 15 秒，复核首领冷却 · "+target.name)
+                            }
+                            // Use the next snapshot before deciding whether to move.
+                        } else if self.partyManaged, value.party?.leader == true,
+                                  value.navigation?.phase != "attacking",
+                                  let live=value.rows.first(where:{$0.id==target.id}),
+                                  PartyRouteRecovery.allowsRetry(live,fieldId:value.fieldId),
+                                  recovery.shouldProbe(value.location,regional:live.isAreaBoss) {
+                            let data=try? await self.bridge.request("exploreState")
+                            let probe=data.flatMap{try? JSONDecoder().decode(PartyRouteProbe.self,from:$0)}
+                            guard self.isHunting(run), self.partyManaged, !self.partyExit, !self.working,
+                                  !self.targetingEnabled, !self.selectionStopPending, self.continuity.reason == nil,
+                                  self.huntArmed, !self.recoveryLocked, self.allowsBoss(target,area:area) else {
+                                interrupted=true;break
+                            }
+                            if let probe, probe.canRetry(live,at:value.location) {
+                                recovery.markRetried()
+                                let reason=probe.idle ? "带队原地停留且无寻路或附近敌人" : "带队切图后仅剩当前首领标记，角色未移动"
+                                self.log(reason+"，补发一次前往 "+target.name)
+                                _=try await self.bridge.request("goto",fields:["areaId":area,"bossId":target.bossId,"insId":target.insId,"pointId":target.pointId])
+                                continue
+                            }
+                            self.log("带队原地复核第 \(recovery.probes) 次 · "+target.name+" · "+(probe?.holdReason ?? "未读到寻路状态"))
                         }
                         let elapsed=ProcessInfo.processInfo.systemUptime-started
                         if let before=previousGameTime,let after=value.location?.gameTime {

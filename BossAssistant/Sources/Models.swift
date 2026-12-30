@@ -110,6 +110,22 @@ struct PartyRouteProbe: Decodable {
         keyboard?.pressed?.isEmpty != false
     }
     var idle: Bool { noPath && navigation.follow == nil }
+    var holdReason: String {
+        if locked || keyboard?.pressed?.isEmpty == false {return "操作受限"}
+        if combat.heroDead {return "角色阵亡"}
+        if !nearbyReady {return "附近信息未就绪"}
+        if !enemies.isEmpty {return "附近有敌人"}
+        if !noPath {return "仍有寻路信息"}
+        return "位置或标记未满足补发条件"
+    }
+
+    func canRetry(_ boss: Boss, at previous: GameLocation?) -> Bool {
+        guard let here=location, here.kind=="wild", here.ready,
+              here.sceneType==previous?.sceneType, here.dungeonId==previous?.dungeonId,
+              let before=previous?.heroPos, let pos=here.heroPos,
+              hypot(pos.x-before.x,pos.z-before.z)<1 else {return false}
+        return idle || staleBossMarker(for:boss,at:previous)
+    }
 
     // WildSync can keep the automatic boss marker after dropping its route.
     // Match the live point UID, not the monster type shared by several fields.
@@ -129,7 +145,19 @@ struct PartyRouteProbe: Decodable {
 struct PartyRouteRecovery {
     private var anchor: GamePosition?
     private var since: Double?
+    private var scene: Int?
+    private var dungeon: Int?
+    private(set) var probes = 0
     private var attempted = false
+    private var refreshed = false
+
+    // The regular refresh runs between destinations. Check once during a
+    // long wait as well, even if the cached point is currently unknown.
+    mutating func shouldRefresh(_ boss: Boss, elapsed: TimeInterval) -> Bool {
+        guard !refreshed, boss.kind=="normal", elapsed>=15 else {return false}
+        refreshed=true
+        return true
+    }
 
     // A team sync can land the leader back in the original field. Only
     // retry a regional boss from a different field while a key remains.
@@ -138,14 +166,26 @@ struct PartyRouteRecovery {
         return !boss.isAreaBoss || (fieldId>0 && boss.insId != 10000+fieldId && (boss.keyCount ?? 0)>0)
     }
 
-    mutating func shouldProbe(_ location: GameLocation?) -> Bool {
-        guard !attempted, let pos=location?.heroPos, let time=location?.gameTime else {return false}
+    // A busy scene or a failed read isn't a route retry. Allow two further
+    // observations for normal bosses, separated by another stationary period.
+    mutating func shouldProbe(_ location: GameLocation?, regional: Bool = false) -> Bool {
+        guard !attempted, probes < (regional ? 1 : 3) else {return false}
+        guard let location, location.ready, location.kind=="wild",
+              let pos=location.heroPos, let time=location.gameTime else {
+            anchor=nil; since=nil; return false
+        }
         guard let origin=anchor, let start=since, time >= start,
+              scene==location.sceneType, dungeon==location.dungeonId,
               hypot(pos.x-origin.x,pos.z-origin.z) < 1 else {
+            scene=location.sceneType; dungeon=location.dungeonId
             anchor=pos; since=time; return false
         }
         guard time-start >= 8000 else {return false}
-        attempted=true
+        probes+=1
+        since=time
         return true
     }
+
+    mutating func resetPosition() {anchor=nil; since=nil}
+    mutating func markRetried() {attempted=true}
 }
