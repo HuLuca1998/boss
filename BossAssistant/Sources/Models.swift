@@ -2,6 +2,7 @@ import Foundation
 struct Region:Codable,Identifiable,Hashable {let id:Int;let name:String;var unlocked:Bool?;var current:Bool?}
 struct Boss:Codable,Identifiable,Hashable {
     var kind:String?=nil
+    var uid:Int?=nil
     var keyItemId:Int?=nil
     var keyCount:Int?=nil
     var isAreaBoss:Bool {kind=="areaBoss"}
@@ -85,18 +86,43 @@ struct BossNavigation:Codable {let bossId:Int;let phase:String;let mode:String?;
 struct PartyRouteProbe: Decodable {
     struct Navigation: Decodable {
         let singleActive, wholeActive: Bool
-        let target, follow: Present?
+        let target: Present?
+        let eventId: Int?
+        let follow: Marker?
         struct Present: Decodable {}
+        struct Marker: Decodable {
+            let type, uid: Int?
+            let auto: Bool?
+            let position: GamePosition?
+        }
     }
     struct Combat: Decodable { let heroDead: Bool }
     let navigation: Navigation
+    let location: GameLocation?
+    let keyboard: KeyboardStatus?
     let combat: Combat
     let enemies: [Navigation.Present]
     let locked, nearbyReady: Bool
-    var idle: Bool {
+    private var noPath: Bool {
         nearbyReady && !locked && !combat.heroDead && enemies.isEmpty &&
         !navigation.singleActive && !navigation.wholeActive &&
-        navigation.target == nil && navigation.follow == nil
+        navigation.target == nil && navigation.eventId == nil &&
+        keyboard?.pressed?.isEmpty != false
+    }
+    var idle: Bool { noPath && navigation.follow == nil }
+
+    // WildSync can keep the automatic boss marker after dropping its route.
+    // Match the live point UID, not the monster type shared by several fields.
+    func staleBossMarker(for boss: Boss, at previous: GameLocation?) -> Bool {
+        guard noPath, boss.kind == "normal", boss.status == "ready",
+              let uid=boss.uid, uid>0, let marker=navigation.follow,
+              marker.auto == true, marker.type == 2, marker.uid == uid,
+              let destination=marker.position, keyboard?.pressed?.isEmpty == true,
+              let here=location, here.ready, here.kind=="wild", here.sceneType==5,
+              here.dungeonId != nil, here.dungeonId==previous?.dungeonId,
+              let before=previous?.heroPos, let pos=here.heroPos,
+              hypot(pos.x-before.x,pos.z-before.z)<1 else {return false}
+        return hypot(pos.x-destination.x,pos.z-destination.z)>15
     }
 }
 

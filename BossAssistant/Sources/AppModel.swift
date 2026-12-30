@@ -1207,11 +1207,13 @@ import CoreGraphics
                            PartyRouteRecovery.allowsRetry(live,fieldId:value.fieldId),
                            recovery.shouldProbe(value.location),
                            let data=try? await self.bridge.request("exploreState"),
-                           let probe=try? JSONDecoder().decode(PartyRouteProbe.self,from:data), probe.idle,
-                           self.isHunting(run), !self.partyExit, !self.working, !self.targetingEnabled,
+                           let probe=try? JSONDecoder().decode(PartyRouteProbe.self,from:data),
+                           probe.idle || probe.staleBossMarker(for:live,at:value.location),
+                           self.isHunting(run), self.partyManaged, !self.partyExit, !self.working, !self.targetingEnabled,
                            self.continuity.reason == nil, self.huntArmed, !self.recoveryLocked,
                            self.allowsBoss(target,area:area) {
-                            self.log("带队原地停留且无寻路或附近敌人，补发一次前往 "+target.name)
+                            let reason=probe.idle ? "带队原地停留且无寻路或附近敌人" : "带队切图后仅剩当前首领标记，角色未移动"
+                            self.log(reason+"，补发一次前往 "+target.name)
                             _=try await self.bridge.request("goto",fields:["areaId":area,"bossId":target.bossId,"insId":target.insId,"pointId":target.pointId])
                             continue
                         }

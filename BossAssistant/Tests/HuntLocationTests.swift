@@ -40,6 +40,37 @@ import Foundation
         for change in [("[]","[{}]"),("null","{}"),("false","true"),("true","false")] {
             assert(try! !canRetry(idle.replacingOccurrences(of:change.0,with:change.1)))
         }
+        let stuck = #"""
+        {"location":{"dungeonId":10033,"sceneType":5,"heroPos":{"x":-13035.2,"y":0,"z":1313.58},"kind":"wild","gameTime":69000,"name":"幽暗沼泽Ⅲ","ready":true},
+         "locked":false,"enemies":[],"combat":{"heroDead":false},"nearbyReady":true,
+         "navigation":{"target":null,"follow":{"uid":10033501,"type":2,"auto":true,"position":{"x":-12903.7,"y":0,"z":874}},"eventId":null,"wholeActive":false,"singleActive":false},
+         "keyboard":{"enabled":true,"pressed":[],"sceneType":5}}
+        """#
+        let point = #"{"kind":"normal","uid":10033501,"name":"深渊领主","bossId":703301,"insId":10033,"mapId":1361,"pointId":501,"pointIndex":0,"loaded":true,"status":"ready"}"#
+        let boss=try JSONDecoder().decode(Boss.self,from:Data(point.utf8))
+        let original=try JSONDecoder().decode(PartyRouteProbe.self,from:Data(stuck.utf8))
+        assert(!original.idle && original.staleBossMarker(for:boss,at:original.location))
+        assert(!original.staleBossMarker(for:boss,at:nil))
+        for (old,new) in [
+            ("10033501","10034501"),("10033,","10034,"),("-13035.2","-13015.2"),
+            (#""auto":true"#,#""auto":false"#),(#""type":2"#,#""type":1"#),
+            (#""x":-12903.7,"y":0,"z":874"#,#""x":-13035.2,"y":0,"z":1312"#),
+            (#""singleActive":false"#,#""singleActive":true"#),(#""wholeActive":false"#,#""wholeActive":true"#),
+            (#""eventId":null"#,#""eventId":42"#),(#""pressed":[]"#,#""pressed":[87]"#),
+            (#""target":null"#,#""target":{}"#),(#""enemies":[]"#,#""enemies":[{}]"#),
+            (#""locked":false"#,#""locked":true"#),(#""nearbyReady":true"#,#""nearbyReady":false"#),
+            (#""heroDead":false"#,#""heroDead":true"#),(#""ready":true"#,#""ready":false"#)
+        ] {
+            let sample=stuck.replacingOccurrences(of:old,with:new)
+            assert(sample != stuck)
+            let probe=try JSONDecoder().decode(PartyRouteProbe.self,from:Data(sample.utf8))
+            assert(!probe.staleBossMarker(for:boss,at:original.location))
+        }
+        for (old,new) in [("normal","areaBoss"),("ready","cooldown"),("10033501","null")] {
+            let other=try JSONDecoder().decode(Boss.self,from:Data(point.replacingOccurrences(of:old,with:new).utf8))
+            assert(!original.staleBossMarker(for:other,at:original.location))
+        }
+        print("PASS: stale automatic marker after team transfer, same point only, movement, active routes and input guards")
         let travel=try snapshot(kind:"wild",teleport:true)
         assert(HuntLocationGate.partyLoading(travel,managed:true))
         assert(!HuntLocationGate.partyLoading(travel,managed:false))
