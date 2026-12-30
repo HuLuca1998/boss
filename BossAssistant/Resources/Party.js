@@ -253,10 +253,48 @@ function partyReturnBox(view,popup,area){
      !r.points.includes(d.ins_id+'-'+d.mon_point))return false;
   return true;
 }
+function awaitingPartySync(a){
+  return !!(a && !a.host && a.clicked && !a.synced && !a.leaving);
+}
 function partyTick(m){
   var c=m.config,now=Date.now()/1000,tm=TeamModel.inst,t=tm.MyTeamInfo,role=String(PlayerModel.inst.role.id);
+  var probe=m.op==='partySyncProbe';
+  // A probe must never adopt or reset a session, even after a reconnect.
+  if(probe && (!party || party.role!==role || party.run!==m.run || party.pending ||
+     !awaitingPartySync(party.active)))return {};
   if(!party || party.role!==role || party.run!==m.run)partySession(role).run=m.run;
-  var polling=false,p=party,a=p.active,q=p.pending,view=keyboardTopView().view;
+  var polling=false,p=party,a=p.active,q=p.pending,top=keyboardTopView(),view=top.view;
+  if(probe){
+    // No full snapshot here. Only the same managed free team can be left.
+    // Recheck the current scene in case it finished loading during the RPC.
+    var scene=SceneMgr.inst.GetCurSceneType(),sc=Scene.SceneType;
+    if(!c.enabled || c.observe || !partyInfo().compatible || !t || tm.IsInTeam!==true ||
+       a.id!==String(t.team_id) || !t.team_setting || t.team_setting.instance_type!==TeamDefine.FreeTeamInstType ||
+       (scene!==sc.Wild && scene!==sc.WildSync) || top.reason || typingText() ||
+       assist.locked || targeting.locked || targeting.enabled || CrossTeamModel.inst.CheckIsInCrossTeam() || partyRaidBusy()){
+      a.syncSince=null;
+      var notice=now-(a.lost||a.start)>=c.load && !a.syncBlocked;
+      if(notice)a.syncBlocked=true;
+      return result('等待跟随 · 场景或队伍暂不可操作',true,notice?'跟随切图待核验 · 场景 '+scene+' · 队伍或操作受限':'');
+    }
+    if(hasNewLeader() || a.transfer){
+      a.transfer=true;
+      if(view)return result('队长已切换 · 等待窗口关闭',true);
+      return exitOnTransfer();
+    }
+    if(tm.ImLeader || a.leader!==String(t.leader_id))return result('等待队长身份同步',true);
+    var loc=locationSnapshot(),tp=CombatTPMgr.inst.GetIsTPing();
+    if(loc.ready && !tp && WildIdleModel.inst.GetCurAreaId()){
+      a.syncSince=null;
+      return result('等待核验队长地图',true);
+    }
+    if(a.syncSince==null || now<a.syncAt || now-a.syncAt>3)a.syncSince=now;
+    a.syncAt=now;
+    var elapsed=Math.floor(now-a.syncSince);
+    if(elapsed>=c.load)return leave('跟随切图超时 · '+elapsed+' 秒 · '+(tp?'传送中':'地图未就绪'),c.failedBan,false);
+    return result('等待跟随切图 · '+elapsed+' 秒',true);
+  }
+  if(a)a.syncSince=null;
   if(p.blockingBox!==view)p.blockingBox=null;
   if(p.returnBox){
     if(t || a || q || !c.enabled || c.observe || m.exit || now*1000-p.returnBox.at>30000)p.returnBox=null;
@@ -270,7 +308,8 @@ function partyTick(m){
       nextPost:active.nextPost,transfer:active.transfer,leaving:active.leaving,
       joins:p.joins,kills:p.kills}):null;
     return {text:text,hold:!!hold,managed:!!active || !!p.returnHome,event:event||'',joins:p.joins,kills:p.kills,
-      leaving:!!(active && active.leaving),polling:polling,manual:!!t && !active && !p.pending && !c.observe,resume:resume};
+      leaving:!!(active && active.leaving),awaitingSync:awaitingPartySync(active),
+      polling:polling,manual:!!t && !active && !p.pending && !c.observe,resume:resume};
   }
   // A join may disappear before the first team snapshot. The native dialog
   // can outlive membership and then block every later create/join.

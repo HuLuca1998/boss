@@ -360,3 +360,46 @@ assert(holding);scene=1;assert(!probe().waiting);ctx.snapshot=savedSnapshot;
 holding=false;assert.match(reconnect(departure.resume).event,/重连后已确认离队/);
 assert.equal(tick(1).joins,1);assert.equal(calls.at(-1),'create');
 console.log('PASS stale sync recovery without snapshot, scoped guards, one native return, bounded restart and personal recheck');
+
+// A click can be acknowledged before a usable wild world exists. A probe
+// must neither need snapshot() nor acquire a team that wasn't ours.
+const savedLocation=ctx.locationSnapshot;
+ctx.WildIdleModel.inst.GetCurAreaId=()=>10;
+function startSync(){
+ reset();scene=1;ctx.snapshot=savedSnapshot;ctx.locationSnapshot=savedLocation;
+ request();joined();assert.equal(tick().awaitingSync,false);
+ view=new NotifySureView();assert.equal(tick().awaitingSync,true);
+ scene=5;ctx.snapshot=()=>{throw Error('game_not_ready');};
+ ctx.locationSnapshot=()=>({kind:'wild',ready:false});
+}
+function syncProbe(delta=1,run=1){
+ now+=delta;return ctx.partyTick({op:'partySyncProbe',config,run,area:10});
+}
+function waitSync(n){let r;for(let i=0;i<n;i++)r=syncProbe();return r;}
+startSync();sync=true;syncProbe();waitSync(14);assert.equal(calls.length,2);
+const timedOut=syncProbe();
+assert.match(timedOut.event,/请求退队.*跟随切图超时.*15 秒.*地图未就绪/);
+assert(timedOut.leaving && JSON.parse(timedOut.resume).leaving && !timedOut.awaitingSync);
+waitSync(540);assert.deepEqual(calls,['join:2','follow','leave']);
+team=null;sync=false;assert(probe().waiting);
+startSync();config.load=5;waitSync(5);syncProbe(120);waitSync(4);assert.equal(calls.length,2);
+view={viewVo:{id:1270}};assert.match(syncProbe().event,/等待可退队.*1270/);
+assert.equal(syncProbe().event,'');view=null;
+tm.CheckIsForbidTeamOpt=()=>true;assert.match(syncProbe().event,/暂不允许/);
+tm.CheckIsForbidTeamOpt=()=>false;assert(syncProbe().leaving);
+startSync();waitSync(15);ctx.locationSnapshot=savedLocation;sync=true;
+assert(!syncProbe().leaving);ctx.snapshot=savedSnapshot;
+const ok=tick();assert.match(ok.event,/已确认跟随/);assert(!ok.awaitingSync);
+ctx.CombatTPMgr.inst.GetIsTPing=()=>true;waitSync(40);assert.equal(calls.length,2);
+startSync();ctx.locationSnapshot=savedLocation;assert.match(waitSync(16).event,/传送中/);
+ctx.CombatTPMgr.inst.GetIsTPing=()=>false;
+startSync();for(let i=0;i<20;i++)syncProbe(1,2);
+assert.equal(ctx.party.run,1);ctx.PlayerModel.inst.role.id='other';waitSync(20);ctx.PlayerModel.inst.role.id='me';
+config.observe=true;waitSync(20);config.observe=false;holding=true;waitSync(20);holding=false;
+ctx.assist.locked=true;waitSync(20);ctx.assist.locked=false;scene=4;waitSync(20);scene=5;
+team.team_setting.instance_type=1;waitSync(20);team.team_setting.instance_type=0;
+team.team_id='manual';waitSync(20);assert.equal(calls.length,2);
+startSync();team.leader_id='me';assert.match(syncProbe().event,/本人接任队长/);
+assert.deepEqual(calls,['join:2','follow','leave']);
+reset();joined();waitSync(30);assert(!calls.length);
+console.log('PASS follow world timeout without snapshot, late ready, gaps, transfers, locks, raids and manual teams');

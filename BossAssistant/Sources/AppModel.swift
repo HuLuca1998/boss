@@ -79,6 +79,7 @@ import CoreGraphics
     @Published var manualPartyHold=false
     private var partyResume:String?
     private var partyLeaving=false
+    private var partyAwaitingSync=false
     private var partyRecoveryPending=false
     private var lastPartyRestart:TimeInterval = -.infinity
     private struct PartyReturnReport:Decodable {
@@ -110,6 +111,25 @@ import CoreGraphics
         return true
     }
 
+    // A follow click may leave the world without a hero, so a normal tick
+    // cannot enforce the configured sync timeout. Never join or create a team here.
+    private func probePartySync(area:Int,run:Int) async {
+        guard partyAwaitingSync,partyManaged,!partyLeaving,!manualPartyHold,
+              partySettings.enabled,!partySettings.observe,isHunting(run),connected,
+              !working,!selectionStopPending,!targetingEnabled,!recoveryLocked,serverNotice==nil,
+              continuity.canResume(now:ProcessInfo.processInfo.systemUptime),
+              let config=try? JSONSerialization.jsonObject(with:JSONEncoder().encode(partySettings)),
+              let response=try? await bridge.request("partySyncProbe",fields:["config":config,"run":run,"area":area]),
+              isHunting(run),let report=try? JSONDecoder().decode(PartyReport.self,from:response) else{return}
+        if !report.event.isEmpty {log("自动组队 · "+report.event)}
+        partyStatus=report.text
+        if report.leaving==true {
+            partyResume=report.resume
+            partyLeaving=true
+            partyAwaitingSync=false
+        }
+    }
+
     private func checkParty(_ current:Snapshot,area:Int,run:Int) async throws -> Bool {
         guard partySettings.enabled else{return false}
         guard current.party?.compatible==true, partySettings.threshold != 0 || current.party?.batch==true else {
@@ -128,6 +148,7 @@ import CoreGraphics
         if !report.event.isEmpty {log("自动组队 · "+report.event)}
         partyResume=report.resume
         partyLeaving=report.leaving == true
+        partyAwaitingSync=report.awaitingSync == true
         manualPartyHold=report.manual == true
         if report.polling == true && report.hold && !report.managed && !manualPartyHold &&
             current.areaId==area && current.party?.inTeam==false && !working && !recoveryLocked &&
@@ -1043,6 +1064,12 @@ import CoreGraphics
                 continue
             }
             do {try await readSnapshot()}
+            catch where connected && partyManaged && partyAwaitingSync && error.localizedDescription=="game_not_ready" {
+                await probePartySync(area:area,run:run)
+                message=partyLeaving ? "等待退队确认" : "队伍切图中 · 等待同步"
+                try await Task.sleep(nanoseconds:500_000_000)
+                continue
+            }
             catch where connected && error.localizedDescription=="game_not_ready" &&
                 transfer.pending(now:ProcessInfo.processInfo.systemUptime) {
                 try await Task.sleep(nanoseconds:500_000_000)
@@ -1059,7 +1086,8 @@ import CoreGraphics
                 }
             }
             if HuntLocationGate.partyLoading(current,managed:partyManaged) {
-                message="队伍切图中 · 等待同步"
+                await probePartySync(area:area,run:run)
+                message=partyLeaving ? "等待退队确认" : "队伍切图中 · 等待同步"
                 try await Task.sleep(nanoseconds:500_000_000)
                 continue
             }
@@ -1139,7 +1167,7 @@ import CoreGraphics
         guard !running,area>0 else{return}
         UserDefaults.standard.set(area,forKey:"continuousHuntArea")
         flashStart=Date();flashCount=0;plainOrange=0;unknownDrops=0;flashSummary="等待掉落记录"
-        manualPartyHold=false;partyResume=nil;partyLeaving=false;partyRecoveryPending=false;partyManaged=false;partyExit=false;partyStatus="等待组队检查"
+        manualPartyHold=false;partyResume=nil;partyLeaving=false;partyAwaitingSync=false;partyRecoveryPending=false;partyManaged=false;partyExit=false;partyStatus="等待组队检查"
         artifactCheckPending=autoIdleArtifact;artifactWaitStart=nil
         artifactStatus=autoIdleArtifact ? "等待检查神器方案" : "保留当前神器方案"
         nextRaidCheck=0;raidBusy=false
@@ -1352,7 +1380,7 @@ import CoreGraphics
         _=networkRecovery.observe(nil,allowed:false,now:ProcessInfo.processInfo.systemUptime)
         savedHuntArea=nil;UserDefaults.standard.removeObject(forKey:"continuousHuntArea")
         selectionStopPending=false;currentHuntBoss=nil
-        manualPartyHold=false;partyResume=nil;partyLeaving=false;partyRecoveryPending=false;partyManaged=false;partyExit=false
+        manualPartyHold=false;partyResume=nil;partyLeaving=false;partyAwaitingSync=false;partyRecoveryPending=false;partyManaged=false;partyExit=false
         raidBusy=false;raidStatus="开启自动攻略后检查突袭"
         generation+=1;continuity.stop();huntPaused=false;huntArmed=false;huntTask?.cancel();huntTask=nil;currentTarget=nil
         if let activity=backgroundActivity {ProcessInfo.processInfo.endActivity(activity);backgroundActivity=nil}

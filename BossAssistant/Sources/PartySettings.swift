@@ -31,7 +31,7 @@ struct PartySettings: Codable, Equatable {
 }
 
 struct PartyReport: Decodable {
-    let resume:String?, manual:Bool?, polling:Bool?, leaving:Bool?
+    let resume:String?, manual:Bool?, polling:Bool?, leaving:Bool?, awaitingSync:Bool?
     let text:String, hold:Bool, managed:Bool, event:String, joins:Int, kills:Int
 }
 

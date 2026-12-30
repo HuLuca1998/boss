@@ -1604,7 +1604,7 @@
     if(m.op==='raidTick')return raidTick(m);
     if(m.op==='partyStatus' || m.op==='partyAction')return partyDiagnostic(m);
     if(m.op==='partyReturnProbe')return partyReturnProbe(m);
-    if(m.op==='partyTick')return partyTick(m);
+    if(m.op==='partyTick' || m.op==='partySyncProbe')return partyTick(m);
     if(m.op==='partyReset'){partyReset();return {reset:true};}
     if(m.op==='readMagicStones')return readMagicStones(m);
     if(m.op==='readMagicStoneEffects')return readMagicStoneEffects();
