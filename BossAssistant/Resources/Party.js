@@ -165,11 +165,36 @@ function partyProgress(a,s,rows,now){
   // Sync-map refreshes can briefly show a previously defeated point as
   // ready. Do not credit it twice or extend the wait for another fight.
   if(!a.cooldownUntil)a.cooldownUntil={};
+  // A sync update can mix a fresh normal boss timer with near-expired
+  // timers from the same field. Inspect the whole batch before mutating
+  // ready, so the result doesn't depend on point order.
+  var freshFields=new Set(),shortLimit=60;
+  if(!a.shortTimers)a.shortTimers=new Map();
+  a.heldShort=a.newShort=0;
   rows.forEach(function(b){
     var key=b.insId+'-'+b.pointId;
-    if(b.status==='ready'){a.ready.set(key,server);return;}
+    if(b.status==='cooldown' && Number.isFinite(b.cdSeconds) && b.cdSeconds>=4*shortLimit &&
+       a.ready.get(key)>=(a.cooldownUntil[key]||0))freshFields.add(b.insId);
+  });
+  rows.forEach(function(b){
+    var key=b.insId+'-'+b.pointId;
+    if(b.status==='ready'){
+      if(server>=a.shortTimers.get(key))a.shortTimers.delete(key);
+      a.ready.set(key,server);return;
+    }
     if(b.status!=='cooldown')return;
     var seenAt=a.ready.get(key);
+    if(seenAt>=(a.cooldownUntil[key]||0) &&
+       Number.isFinite(b.cdSeconds) && b.cdSeconds>0 && b.cdSeconds<=shortLimit &&
+       (a.shortTimers.has(key) || freshFields.has(b.insId))){
+      if(!a.shortTimers.has(key)){
+        a.shortTimers.set(key,server+b.cdSeconds);a.newShort++;
+      }
+      // Retain the ready observation. The real timer may replace the short
+      // one directly without an intervening ready snapshot.
+      a.heldShort++;return;
+    }
+    a.shortTimers.delete(key);
     var changed=a.ready.delete(key);
     if(changed && seenAt<a.cooldownUntil[key]){
       a.repeated=(a.repeated||0)+1;changed=false;
@@ -492,6 +517,7 @@ function partyTick(m){
       return result('等待跟随和地图同步',true);
     }
     if(!a.synced){
+      a.shortTimers=new Map();
       a.baseline=partyBaseline();a.synced=true;a.motion=a.lastKill=a.loaded=now;a.refresh=now;a.finished=0;
       MapModel.inst.RequestBossReviveInfo(s.areaId);
       return result('已跟随 · 核验队长地图',true,'已确认跟随');
@@ -511,6 +537,7 @@ function partyTick(m){
       battleEvent=(oldGains?'下一只':'首战')+'首次观察到掉血 · 等待 '+Math.round(now-(previousEnd||a.start))+' 秒';
     }
     if(a.gains>oldGains)battleEvent+=(battleEvent?' · ':'')+'本队首领冷却 '+a.gains+' 个';
+    if(a.newShort)battleEvent+=(battleEvent?' · ':'')+'暂不计入短冷却 '+a.newShort+' 个';
     if(a.repeated>repeated)battleEvent+=(battleEvent?' · ':'')+'忽略未到期重复冷却 '+(a.repeated-repeated)+' 个';
     if(partyRewardProgress(a,now,a.repeated>repeated,a.gains>oldGains))
       battleEvent+=(battleEvent?' · ':'')+'重复冷却同时收到跟队装备 · 重新计时';
@@ -525,7 +552,7 @@ function partyTick(m){
     if(a.home && now>=a.home)waitingText+=' · 本人预计可打，等本队结束';
     if(c.idle && now-a.motion>=c.idleSeconds)return leave('队长停滞',c.idleBan,true);
     if(c.slow && now-a.lastKill>=c.slowMinutes*60)return leave('长时间无首领冷却',c.idleBan,true);
-    if(!done)a.finished=0;
+    if(!done || a.heldShort)a.finished=0;
     else if(!a.finished){a.finished=now;a.check=partyBaseline();MapModel.inst.RequestBossReviveInfo(s.areaId);}
     else if(c.finish && now-a.finished>=3 && partyFresh(a.check,normal))return leave('所选首领已冷却',c.doneBan,false);
     return result('跟随中 · '+(c.firstFightSeconds?waitingText+' · ':'')+(pollution==='unknown'?'污染待核验':pollution==='clean'?'无污染':'忽略污染')+

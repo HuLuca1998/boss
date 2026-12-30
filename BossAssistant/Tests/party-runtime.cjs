@@ -187,6 +187,45 @@ rows[0].cdSeconds=10;rows[0].status='cooldown';tick(1);
 rows[0].status='ready';tick(9);rows[0].status='cooldown';assert.equal(tick(2).kills,1);
 rows[0].status='ready';tick(10);rows[0].status='cooldown';assert.equal(tick(1).kills,2);
 console.log('PASS point-specific cooldown deduplication, no idle extension and genuine respawn');
+// 23:58:40, four points in field II changed together, but only one began
+// a new cycle. The other three had 3, 13 and 21 seconds left.
+{
+ function mixed(){
+  reset();config.firstFightSeconds=20;config.nextFightSeconds=25;config.finish=true;
+  follow();map(2);rows=Array.from({length:4},(_,i)=>({...rows[0],pointId:i+2}));
+  step(1);
+ }
+ function timers(delta,seconds){
+  rows.forEach((r,i)=>{r.cdSeconds=seconds[i];r.status=r.cdSeconds?'cooldown':'ready';});
+  return step(delta);
+ }
+ mixed();
+ const first=timers(10,[1199,3,13,21]);
+ assert.equal(first.kills,1);assert.match(first.event,/暂不计入短冷却 3 个/);
+ assert.equal(timers(2,[1197,1,11,19]).event,'');
+ assert.equal(timers(2,[1195,0,0,0]).kills,1);
+ assert.equal(timers(4,[1190,1199,4,12]).kills,2);
+ assert.equal(timers(4,[1186,1195,1,8]).kills,2);
+ assert(!calls.includes('leave'));
+ assert.equal(timers(5,[1181,1190,1199,0]).kills,3);
+ assert.equal(timers(8,[1173,1182,1191,1199]).kills,4);
+ assert.match(timers(3,[1170,1179,1188,1196]).event,/所选首领已冷却/);
+ mixed();timers(1,[1199,45,51,55]);
+ assert.equal(timers(20,[1179,25,31,35]).kills,1);
+ assert.match(timers(5,[1174,20,26,30]).event,/首领间隔 25 秒/);
+ mixed();assert.equal(timers(1,[3,13,21,30]).kills,4);
+ mixed();assert.equal(timers(1,[1199,1198,1199,1199]).kills,4);
+ mixed();assert.equal(timers(1,[21,13,3,1199]).kills,1);
+ // A different field or a point already cooling at join cannot suppress
+ // a genuine short-cycle transition in the current field.
+ const state={ready:new Map([['1-2',now]]),gains:0};
+ const sample={location:{},serverTime:now};
+ const cd=(insId,pointId,cdSeconds)=>({insId,pointId,status:'cooldown',cdSeconds});
+ assert.equal(ctx.partyProgress(state,sample,[cd(1,2,20),cd(1,3,1199)],now),1);
+ const other={ready:new Map([['1-2',now],['2-3',now]]),gains:0};
+ assert.equal(ctx.partyProgress(other,sample,[cd(1,2,20),cd(2,3,1199)],now),2);
+ console.log('PASS mixed field timers, direct full replacement, no early completion and no idle extension');
+}
 // 18:45:39 four points changed at once. Two later transitions were already
 // counted, but each had fresh personal loot. The old timer left at 18:46:15.
 {
