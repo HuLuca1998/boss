@@ -165,7 +165,7 @@ reset();config.firstFightSeconds=30;follow();map(2);tick(2);
 rows[0].status='cooldown';assert.equal(tick(27).kills,1);
 assert.match(tick(29).text,/等待下一只 1秒/);assert.match(tick(1).event,/首领间隔 30 秒/);
 reset();config.firstFightSeconds=30;follow();map(2);tick(1);
-rows[0].status='cooldown';tick(15);rows[0].status='ready';tick(1);
+rows[0].status='cooldown';rows[0].cdSeconds=1;tick(15);rows[0].status='ready';tick(1);
 ctx.targetContext=()=>({});let bossHealth=100;
 ctx.targetRows=()=>[{eid:2,cfgId:7,hp:bossHealth}];
 tick(28);bossHealth--;assert.match(tick(1).text,/战斗中/);
@@ -173,6 +173,20 @@ for(let i=0;i<4;i++){bossHealth--;tick(10);}
 rows[0].status='cooldown';ctx.targetContext=()=>null;assert.equal(tick(1).kills,2);
 tick(29);assert.equal(calls.length,2);tick(1);assert.equal(calls.at(-1),'leave');
 console.log('PASS 30 seconds after each kill, next fight on deadline, prolonged damage, second kill restarts timer');
+// One team reported 23 transitions across 16 points. Replay stale ready
+// snapshots, including two different points with the same monster type.
+reset();config.firstFightSeconds=20;config.nextFightSeconds=25;follow();map(2);
+rows.push({...rows[0],pointId:3});step(1);
+rows[0].status='cooldown';assert.equal(step(1).kills,1);
+rows[0].status='ready';step(1);rows[0].status=rows[1].status='cooldown';
+let duplicate=step(2);assert.equal(duplicate.kills,2);assert.match(duplicate.event,/忽略未到期重复冷却 1 个/);
+rows[1].status='ready';step(12);rows[1].status='cooldown';assert.equal(step(8).kills,2);
+assert.match(step(5).event,/首领间隔 25 秒/);
+reset();config.firstFightSeconds=30;follow();map(2);tick(1);
+rows[0].cdSeconds=10;rows[0].status='cooldown';tick(1);
+rows[0].status='ready';tick(9);rows[0].status='cooldown';assert.equal(tick(2).kills,1);
+rows[0].status='ready';tick(10);rows[0].status='cooldown';assert.equal(tick(1).kills,2);
+console.log('PASS point-specific cooldown deduplication, no idle extension and genuine respawn');
 reset();config.firstFightSeconds=20;config.nextFightSeconds=35;follow();map(2);tick(1);
 rows[0].status='cooldown';tick(14);tick(34);assert.equal(calls.length,2);
 assert.match(tick(1).event,/首领间隔 35 秒/);
@@ -200,6 +214,7 @@ function reconnect(resume,run=1){
 }
 reset();follow();map(2);tick(2);rows[0].status='cooldown';const receipt=tick(1).resume;
 assert.match(reconnect(receipt).event,/恢复原队伍/);assert.equal(tick().kills,1);
+rows[0].status='ready';tick(1);rows[0].status='cooldown';assert.equal(tick(2).kills,1);
 team.leader_id='L9';assert.match(reconnect(receipt).event,/队长切换/);assert.equal(calls.at(-1),'leave');
 reset();joined();assert(reconnect(receipt,2).manual);assert(!calls.length);
 reset();joined();team.team_id='different';assert(reconnect(receipt).manual);assert(!calls.length);

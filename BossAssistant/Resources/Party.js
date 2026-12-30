@@ -161,11 +161,22 @@ function partyProgress(a,s,rows,now){
     if(a.hp && a.hp.get(r.eid)>r.hp){a.motion=now;a.fight=now;}
   });
   a.hp=hp;
-  var gains=0;
+  var gains=0,server=s.serverTime || Time.GetServerTime();
+  // Sync-map refreshes can briefly show a previously defeated point as
+  // ready. Do not credit it twice or extend the wait for another fight.
+  if(!a.cooldownUntil)a.cooldownUntil={};
   rows.forEach(function(b){
     var key=b.insId+'-'+b.pointId;
-    if(a.ready.has(key) && b.status==='cooldown'){gains++;a.completed=a.motion=a.lastKill=now;a.ready.delete(key);}
-    if(b.status==='ready')a.ready.add(key);
+    if(b.status==='ready'){a.ready.set(key,server);return;}
+    if(b.status!=='cooldown')return;
+    var seenAt=a.ready.get(key);
+    var changed=a.ready.delete(key);
+    if(changed && seenAt<a.cooldownUntil[key]){
+      a.repeated=(a.repeated||0)+1;changed=false;
+    }
+    if(server<a.cooldownUntil[key])return;
+    if(Number.isFinite(b.cdSeconds) && b.cdSeconds>0)a.cooldownUntil[key]=server+b.cdSeconds;
+    if(changed){gains++;a.completed=a.motion=a.lastKill=now;}
   });
   a.gains+=gains;
   return gains;
@@ -241,7 +252,7 @@ function partyTick(m){
     var active=p.active;
     var resume=active?JSON.stringify({role:role,run:m.run,area:m.area,id:active.id,leader:active.leader,
       host:active.host,start:active.start,home:active.home,clicked:active.clicked,
-      gains:active.gains,completed:active.completed,fight:active.fight,sent:active.sent,
+      gains:active.gains,completed:active.completed,fight:active.fight,sent:active.sent,cooldownUntil:active.cooldownUntil,
       nextPost:active.nextPost,transfer:active.transfer,leaving:active.leaving,
       joins:p.joins,kills:p.kills}):null;
     return {text:text,hold:!!hold,managed:!!active || !!p.returnHome,event:event||'',joins:p.joins,kills:p.kills,
@@ -282,7 +293,7 @@ function partyTick(m){
     }
     if(saved && saved.role===role && saved.run===m.run && saved.area===m.area &&
        t && saved.id===String(t.team_id) && t.team_setting && t.team_setting.instance_type===free){
-      a=p.active=Object.assign(saved,{events:new Map(),ready:new Set(),motion:now,lastKill:now,lost:now});
+      a=p.active=Object.assign(saved,{events:new Map(),ready:new Map(),motion:now,lastKill:now,lost:now});
       p.joins=saved.joins;p.kills=saved.kills;
       if(!a.host){a.clicked=partySync(t) || (a.clicked && !partyFollowDialog(view));partyWatch(p);}
       if(!hasNewLeader() && !a.transfer && !a.leaving)
@@ -298,7 +309,7 @@ function partyTick(m){
         return result('队伍变更 · 保留手动队伍',true);
       p.failures=0;p.hostFailures=0;p.hostRetry=0;
       a=p.active={id:String(t.team_id),leader:q.host?role:q.leader,host:q.host,start:now,motion:now,lastKill:now,
-        events:new Map(),ready:new Set(),gains:0,sent:0,nextPost:0,note:'',home:q.home};
+        events:new Map(),ready:new Map(),gains:0,sent:0,nextPost:0,note:'',home:q.home};
       if(!a.host){p.joins++;partyWatch(p);}
       if(hasNewLeader())return exitOnTransfer();
       return result(a.host?'已创建自由队':'已入队 · 等待跟随',true,a.host?'创建自由队':'加入自由队');
@@ -440,13 +451,14 @@ function partyTick(m){
       if(now-a.loaded>=c.load)return leave('首领状态未同步',c.failedBan,false);
       return result('等待首领状态',true);
     }
-    var previousFight=a.fight,previousEnd=a.completed,oldGains=a.gains;
+    var previousFight=a.fight,previousEnd=a.completed,oldGains=a.gains,repeated=a.repeated||0;
     p.kills+=partyProgress(a,s,normal,now);
     var battleEvent='';
     if(a.fight!==previousFight && (!previousFight || previousFight<(previousEnd||0))){
       battleEvent=(oldGains?'下一只':'首战')+'首次观察到掉血 · 等待 '+Math.round(now-(previousEnd||a.start))+' 秒';
     }
     if(a.gains>oldGains)battleEvent+=(battleEvent?' · ':'')+'本队首领冷却 '+a.gains+' 个';
+    if(a.repeated>repeated)battleEvent+=(battleEvent?' · ':'')+'忽略未到期重复冷却 '+(a.repeated-repeated)+' 个';
     // The first interval begins on join. Only boss damage or a verified
     // cooldown advances it. Do not reset it on movement or scene sync.
     var since=Math.max(a.start,a.completed||0,a.fight||0);

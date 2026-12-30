@@ -46,6 +46,28 @@ import Foundation
         assert(HuntLocationGate.partyLoading(try! snapshot(kind:"loading"),managed:true))
         assert(!HuntLocationGate.partyLoading(try! snapshot(kind:"wild"),managed:true))
         assert(!HuntLocationGate.partyLoading(try! snapshot(kind:"dungeon"),managed:true))
+        var transfer=PartyExitTransfer()
+        func empty(_ value:Snapshot,_ keys:Int=0)->Snapshot {
+            var copy=value
+            copy.areaBossKey=AreaBossKey(itemId:1,count:keys,limit:3)
+            copy.party=PartyCapability(compatible:true,inTeam:false,leader:false)
+            return copy
+        }
+        let home=empty(try snapshot(kind:"wild"))
+        let returning=empty(travel)
+        assert(!transfer.loading(returning,area:7,now:100))
+        transfer.leftTeam(home,area:7,now:100)
+        assert(transfer.pending(now:101))
+        assert(transfer.loading(returning,area:7,now:101))
+        assert(!transfer.loading(returning,area:8,now:101))
+        assert(!transfer.loading(home,area:7,now:102))
+        assert(!transfer.loading(empty(try! snapshot(kind:"dungeon")),area:7,now:102))
+        assert(!transfer.loading(empty(travel,1),area:7,now:102))
+        assert(!transfer.loading(returning,area:7,now:108))
+        assert(!transfer.pending(now:108))
+        transfer.leftTeam(empty(home,1),area:7,now:110)
+        assert(!transfer.pending(now:111))
+        print("PASS: confirmed zero-key party exit waits for a short transfer without clearing other recovery timers")
         // A long dungeon detour retains the original area and only a ready return resumes.
         let sequence=[try snapshot(kind:"wild")]+(0..<100).map{_ in try! snapshot(kind:"dungeon")}+[try snapshot(kind:"wild",ready:false),try snapshot(kind:"wild")]
         let states=sequence.map{HuntLocationGate.evaluate($0,area:7)}

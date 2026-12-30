@@ -1005,6 +1005,7 @@ import CoreGraphics
     }
     private func isHunting(_ run:Int)->Bool {running && run==generation && !Task.isCancelled}
     private func waitForHuntArea(_ area:Int,run:Int)async throws {
+        var transfer=PartyExitTransfer()
         while isHunting(run) {
             if selectionStopPending {
                 await cancelUnselectedBoss();await waitForRecovery();continue
@@ -1041,7 +1042,13 @@ import CoreGraphics
                 try await Task.sleep(nanoseconds:800_000_000)
                 continue
             }
-            try await readSnapshot();try Task.checkCancellation()
+            do {try await readSnapshot()}
+            catch where connected && error.localizedDescription=="game_not_ready" &&
+                transfer.pending(now:ProcessInfo.processInfo.systemUptime) {
+                try await Task.sleep(nanoseconds:500_000_000)
+                continue
+            }
+            try Task.checkCancellation()
             guard isHunting(run),let current=snapshot else{throw CancellationError()}
             if partyRecoveryPending,current.location?.kind=="wild",current.location?.ready==true,
                current.isTeleporting != true,!working {
@@ -1056,10 +1063,19 @@ import CoreGraphics
                 try await Task.sleep(nanoseconds:500_000_000)
                 continue
             }
+            if transfer.loading(current,area:area,now:ProcessInfo.processInfo.systemUptime) {
+                message="已离队 · 等待返回普通首领区域"
+                try await Task.sleep(nanoseconds:500_000_000)
+                continue
+            }
             if partySettings.enabled && continuity.canResume(now:ProcessInfo.processInfo.systemUptime)
                 && !working && !targetingEnabled && !recoveryLocked && !selectionStopPending
                 && current.location?.kind=="wild" && current.location?.ready==true && current.isTeleporting != true {
+                let confirmingExit=partyManaged && partyLeaving
                 if try await checkParty(current,area:area,run:run) {
+                    if confirmingExit && !partyManaged && !manualPartyHold {
+                        transfer.leftTeam(current,area:area,now:ProcessInfo.processInfo.systemUptime)
+                    } else if partyManaged {transfer=PartyExitTransfer()}
                     currentTarget=nil;currentHuntBoss=nil;huntArmed=false
                     if partyManaged {continuity.resumed();huntPaused=false}
                     message=manualPartyHold ? "当前队伍未接管 · 请在游戏中离队，随后自动继续" : "自动组队 · 巡检中"

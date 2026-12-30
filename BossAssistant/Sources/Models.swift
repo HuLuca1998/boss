@@ -64,6 +64,21 @@ enum HuntLocationGate:Equatable {
 
 struct AreaBossKey:Codable,Equatable {let itemId:Int;let count:Int;let limit:Int?}
 
+// A zero-key regional exit can start just after the team disappears.
+// Keep polling briefly without treating the transfer as a lost connection.
+struct PartyExitTransfer {
+    private var deadline:TimeInterval?
+    mutating func leftTeam(_ snapshot:Snapshot,area:Int,now:TimeInterval) {
+        deadline = snapshot.areaBossKey?.count==0 && snapshot.party?.inTeam==false &&
+            HuntLocationGate.evaluate(snapshot,area:area) == .ready ? now+8 : nil
+    }
+    func pending(now:TimeInterval)->Bool {deadline.map{now<$0} ?? false}
+    func loading(_ snapshot:Snapshot,area:Int,now:TimeInterval)->Bool {
+        pending(now:now) && snapshot.party?.inTeam==false && snapshot.areaBossKey?.count==0 &&
+        HuntLocationGate.evaluate(snapshot,area:area) == .transition
+    }
+}
+
 struct BossNavigation:Codable {let bossId:Int;let phase:String;let mode:String?;let error:String?;let distance:Double?}
 
 // A team scene change can discard the native route after goto was accepted.
