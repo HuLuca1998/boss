@@ -570,9 +570,13 @@
               else if(!a.host && partySync(t))mode='follow';
             }
           }
+          var at=Date.now();
           items.push({item:id,name:String(slot.itemNameTxt.text||'').slice(0,60),count:+qty[1],
             quality:Number.isInteger(cfg.quality)?cfg.quality:-1,
-            flash:Number.isInteger(flash)?flash:-1,mode:mode,at:Date.now()});
+            flash:Number.isInteger(flash)?flash:-1,mode:mode,at:at});
+          // Only a new personal drop while following this exact leader is evidence.
+          if(mode==='follow' && a.synced && !a.leaving && !a.transfer && !assist.locked)
+            a.followDropAt=at/1000;
         }catch(ignore){}
       });
       previousDropSlots=next;

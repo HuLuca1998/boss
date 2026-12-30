@@ -181,6 +181,20 @@ function partyProgress(a,s,rows,now){
   a.gains+=gains;
   return gains;
 }
+// A map refresh may show several cooldowns ahead of their actual battles.
+// The personal drop ticker and the party loop poll independently. Pair either
+// order once, keeping the point count separate from the idle timer.
+function partyRewardProgress(a,now,repeated,gained){
+  if(gained){a.repeatAt=a.followDropAt=null;return false;}
+  if(repeated)a.repeatAt=now;
+  var cd=a.repeatAt,drop=a.followDropAt;
+  if(!a.gains || !cd || !drop || Math.min(cd,drop)<=Math.max(a.loaded,a.completed||0) ||
+     Math.max(cd,drop)>now || now-Math.min(cd,drop)>2)return false;
+  a.completed=a.lastKill=Math.max(cd,drop);
+  a.motion=Math.max(a.motion,a.completed);
+  a.repeatAt=a.followDropAt=null;
+  return true;
+}
 // Refresh replaces each native per-instance record. A delay alone cannot establish freshness.
 function partyBaseline(){
   return new Map(WildModel.inst.insId2WildReviveInfoMap||[]);
@@ -434,7 +448,7 @@ function partyTick(m){
       return result('已点跟随 · 等待队长地图',true,'已点跟随');
     }
     if(!a.clicked || !partySync(t)){
-      if(a.synced){a.events.clear();a.ready.clear();a.synced=false;a.lost=now;}
+      if(a.synced){a.events.clear();a.ready.clear();a.repeatAt=a.followDropAt=null;a.synced=false;a.lost=now;}
       if(now-(a.lost||a.start)>=c.load)return leave('跟随未生效',c.failedBan,false);
       return result('等待跟随和地图同步',true);
     }
@@ -459,8 +473,9 @@ function partyTick(m){
     }
     if(a.gains>oldGains)battleEvent+=(battleEvent?' · ':'')+'本队首领冷却 '+a.gains+' 个';
     if(a.repeated>repeated)battleEvent+=(battleEvent?' · ':'')+'忽略未到期重复冷却 '+(a.repeated-repeated)+' 个';
-    // The first interval begins on join. Only boss damage or a verified
-    // cooldown advances it. Do not reset it on movement or scene sync.
+    if(partyRewardProgress(a,now,a.repeated>repeated,a.gains>oldGains))
+      battleEvent+=(battleEvent?' · ':'')+'重复冷却同时收到跟队装备 · 重新计时';
+    // Neither movement nor an uncorroborated sync refresh resets the clock.
     var since=Math.max(a.start,a.completed||0,a.fight||0);
     var limit=a.gains && c.nextFightSeconds || c.firstFightSeconds;
     var gapLeft=Math.ceil(limit-(now-since));

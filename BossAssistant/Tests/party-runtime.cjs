@@ -187,6 +187,52 @@ rows[0].cdSeconds=10;rows[0].status='cooldown';tick(1);
 rows[0].status='ready';tick(9);rows[0].status='cooldown';assert.equal(tick(2).kills,1);
 rows[0].status='ready';tick(10);rows[0].status='cooldown';assert.equal(tick(1).kills,2);
 console.log('PASS point-specific cooldown deduplication, no idle extension and genuine respawn');
+// 18:45:39 four points changed at once. Two later transitions were already
+// counted, but each had fresh personal loot. The old timer left at 18:46:15.
+{
+ const get=ctx.UIMgr.inst.GetView,oldConfig=ctx.gameConfig,oldTable=ctx.configTable;
+ vm.runInNewContext(runtime.slice(runtime.indexOf('var previousDropSlots='),runtime.indexOf('// Retry may dismiss 1183')),ctx);
+ const slots=[];
+ ctx.UIMgr.inst.GetView=id=>id===1279?{showList:slots}:get(id);
+ ctx.configTable={item_common:1};
+ ctx.gameConfig=()=>({inst:{GetKey:()=>({item_type:'equip',quality:5,shinny:1})}});
+ function drop(){
+  slots.push({simpleIconItem:{itemId:42},numTxt:{text:'x1'},itemNameTxt:{text:'护腿'}});
+  const items=ctx.equipmentDrops();
+  assert.equal(items.length,1);
+  return items[0].mode;
+ }
+ function burst(){
+  reset();config.firstFightSeconds=20;config.nextFightSeconds=25;follow();map(2);
+  rows=Array.from({length:5},(_,i)=>({...rows[0],pointId:2+i}));
+  step(1);rows.slice(0,4).forEach(r=>r.status='cooldown');
+  assert.equal(step(17).kills,4);
+ }
+ burst();
+ rows[1].status='ready';step(11);rows[1].status='cooldown';
+ assert.match(step(1).event,/忽略未到期重复冷却/);
+ now+=0.5;assert.equal(drop(),'follow');
+ assert.match(step(0.5).event,/收到跟队装备/);
+ rows[2].status='ready';step(9);now+=0.5;assert.equal(drop(),'follow');
+ rows[2].status='cooldown';const paired=step(0.5);
+ assert.equal(paired.kills,4);assert.match(paired.event,/收到跟队装备/);
+ assert.match(step(13).text,/等待下一只 12秒/);
+ assert.equal(ctx.equipmentDrops().length,0);assert.equal(calls.includes('leave'),false);
+ assert.match(step(12).event,/首领间隔 25 秒/);
+ for(const reason of ['stale','other leader','loot alone','sync loss']){
+  burst();rows[0].status='ready';step(reason==='stale'?15:19);
+  if(reason==='other leader')team.leader_id='L3';
+  if(reason==='sync loss')sync=false;
+  assert.equal(drop(),['other leader','sync loss'].includes(reason)?'other':'follow');
+  team.leader_id='L2';sync=true;
+  if(reason!=='loot alone')rows[0].status='cooldown';
+  const result=step(reason==='stale'?5:1);
+  assert.doesNotMatch(result.event,/收到跟队装备/);
+  assert.match(step(5).event,/首领间隔 25 秒/);
+ }
+ ctx.UIMgr.inst.GetView=get;ctx.gameConfig=oldConfig;ctx.configTable=oldTable;
+ console.log('PASS paired follower drops in either order renew idle only once, without extra kills or unrelated loot');
+}
 reset();config.firstFightSeconds=20;config.nextFightSeconds=35;follow();map(2);tick(1);
 rows[0].status='cooldown';tick(14);tick(34);assert.equal(calls.length,2);
 assert.match(tick(1).event,/首领间隔 35 秒/);
