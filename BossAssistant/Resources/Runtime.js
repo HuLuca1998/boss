@@ -579,11 +579,37 @@
     }catch(ignore){}
     return items;
   }
+  // Retry may dismiss 1183 immediately and leave only the loading mask.
+  // A missing hero on its own (teleport, party sync, login) is not evidence.
+  function networkRetryLoading(dialog){
+    var r=assist.networkRetry;
+    if(!r)return false;
+    assist.networkRetry=null;
+    try{
+      var age=Date.now()-r.at;
+      if(age<0 || assist.locked || assist.lastLogin!==r.login || targeting.enabled ||
+         TeamModel.inst.IsInTeam || TeamModel.inst.MyTeamInfo || WildModel.inst.CheckIsWildSync() ||
+         CrossTeamModel.inst.CheckIsInCrossTeam() || partyRaidBusy() || typingText())return false;
+      if(dialog){
+        if(!r.seen && age<5000 && dialog.kind==='network' && dialog.token===r.token)assist.networkRetry=r;
+        return false;
+      }
+      var loc=locationSnapshot(),top=keyboardTopView(),v=top.view;
+      if(loc.sceneType!==Scene.SceneType.Wild || loc.ready || loc.heroPos || loc.gameTime!=null || loc.dungeonId)return false;
+      if(!v || v!==UIMgr.inst.GetView(1112) || (v.viewName || v.viewVo && v.viewVo.name)!=='SimpleLoadingView'){
+        if(!r.seen && age<5000 && !v && !top.reason)assist.networkRetry=r;
+        return false;
+      }
+      r.seen=true;assist.networkRetry=r;
+      return true;
+    }catch(e){return false;}
+  }
   function assistStatus(){
     popupObserve();
     assistListen();assistScan();
     var d=assistDialog();
     return {version:1,noKeyBossExits:noKeyBossExits,popupHandlingVersion:2,areaBossVersion:2,popupSession:assist.session,popupDropped:popupRecorder.dropped,popupEvents:popupBatch(),packets:assistPacketRecords(),session:assist.session,confirmations:assist.confirmations,replacedEvents:assist.replacedEvents,locked:assist.locked,claimed:assist.claimed,queued:assist.packets.filter(function(p){return ['new','pending'].indexOf(p.state)>=0;}).length,
+      networkLoading:networkRetryLoading(d),
       dialog:d ? {id:d.id,token:d.token,kind:d.kind,canConfirm:d.canConfirm} : null};
   }
   function assistPacket(){
@@ -716,6 +742,7 @@
   }
   function assistRun(m){
     popupBatch(m.popupAck);
+    if(!m.watchNetworkRetry)assist.networkRetry=null;
     assist.redPacketsEnabled=m.redPackets===true;assist.fastEnabled=assist.redPacketsEnabled && m.fastRedPackets===true;
     var min=m.redPacketDelayMinMs,max=m.redPacketDelayMaxMs;
     if(Number.isInteger(min) && Number.isInteger(max) && min>=0 && min<=max && max<=2147483647){
@@ -730,11 +757,13 @@
     var d=assistDialog();
     if(m.confirmToken && d && d.token===m.confirmToken && d.canConfirm && d.kind!=='unknown' && assist.confirmedToken!==d.token && Date.now()-(assist.lastConfirm||0)>=10000){
       assist.confirmedToken=d.token;assist.lastConfirm=Date.now();
+      var retry=m.watchNetworkRetry && d.kind==='network' && (d.id===1183 || d.id===1137) ?
+        {at:Date.now(),login:assist.lastLogin,token:d.token}:null;
       // Execute the view's normal handler, including close/callback bookkeeping.
       if(d.id===1137)d.view.OnrightBtnClick();
       else if(d.view.left1Btn && d.view.left1Btn.visible)d.view.Onleft1BtnClick();
       else d.view.OnrightBtnClick();
-      assist.confirmations++;
+      assist.confirmations++;assist.networkRetry=retry;
     }
     avoidEmptyKeyBoss(m);
     handleAreaBossBox(m);
@@ -1650,6 +1679,7 @@
       return {requested:true,target:b};
     }
     if (m.op === 'stop') {
+      assist.networkRetry=null;
       if(m.endParty)raidSession=null;
       if(m.endParty && typeof partyReset==='function')partyReset();
       targetedAreaBosses={};
@@ -1674,6 +1704,7 @@
         }catch(err){fail(err);}
       };
       peer.onclose=function(){
+        assist.networkRetry=null;
         if(typeof partyReset==="function")partyReset();
         magicSelection=null;magicWaiters.forEach(function(cancel){cancel();});
         try{targetRelease();}catch(e){}targeting.enabled=false;targeting.autoHighest=false;

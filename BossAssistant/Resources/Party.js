@@ -63,7 +63,9 @@ function partyCandidate(p,c,now){
     ad.score=c.rank ? p.scores.get(ad.leader)||0 : 0;
     choices.push(ad);
   });
-  return choices.sort(function(a,b){return a.age-b.age || b.order-a.order || b.preferred-a.preferred || b.score-a.score;})[0];
+  choices.sort(function(a,b){return a.age-b.age || b.order-a.order || b.preferred-a.preferred || b.score-a.score;});
+  if(choices.length)choices[0].ages=choices.map(function(ad){return ad.age;});
+  return choices[0];
 }
 function partySync(t){
   var w=WildModel.inst,m=TeamModel.inst;
@@ -396,7 +398,12 @@ function partyTick(m){
     if(a.leader!==String(t.leader_id) || a.host!==!!tm.ImLeader)return result('等待队长身份同步',true);
   }
   function leave(reason,ban,leader){
-    if(view || tm.CheckIsForbidTeamOpt())return result('等待可退队 · '+reason,true);
+    if(view || tm.CheckIsForbidTeamOpt()){
+      var blocker=view?'窗口 '+(view.viewVo && view.viewVo.id || '未知'):'游戏暂不允许组队操作';
+      var changed=a.leaveBlocker!==blocker;
+      a.leaveBlocker=blocker;
+      return result('等待可退队 · '+reason,true,changed?'等待可退队 · '+reason+' · '+blocker:'');
+    }
     if(tm.MyTeamInfo!==t || !a || a.id!==String(t.team_id))return result('队伍变化',true);
     p.bans.set('t'+a.id,now+ban*60);
     if(leader)p.bans.set('l'+a.leader,now+ban*60);
@@ -560,7 +567,7 @@ function partyTick(m){
   suspendHunt();
   p.pending={host:false,id:candidate.id,leader:candidate.leader,deadline:now+c.joinWait,home:Number.isFinite(cd)?now+cd:null};
   TeamControl.inst.team_join_team_c2s(candidate.id);
-  return result('请求加入自由队',true);
+  return result('请求加入自由队',true,'匹配自由招募 · 选中 '+candidate.age+' 秒前 · 候选 '+candidate.ages.length+' 条 · 最近 5 条秒数 '+candidate.ages.slice(0,5).join('/'));
 }
 
 // One explicit diagnostic operation per call. Never acquire a pre-existing team.

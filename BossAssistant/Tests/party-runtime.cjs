@@ -47,7 +47,7 @@ function follow(){
 function map(status,id='L2'){ctx.OutEventModel.inst.UpdateOutEventInfoMap({events:[{event_id:7,status}]},id);}
 reset();config.observe=true;ads.push(ad(2));assert.match(tick().text,/匹配/);assert.deepEqual(calls,[]);
 reset();ads.push(ad(1,16));tick();tick(3);assert.deepEqual(calls,[]);
-ads.push(ad(2,0,'装备',1,1),ad(3,0,'',1,2));tick();assert.deepEqual(calls,['join:3']);
+ads.push(ad(2,0,'装备',1,1),ad(3,0,'',1,2),ad(5,3));assert.match(tick().event,/选中 0 秒前 · 候选 3 条 · 最近 5 条秒数 0\/0\/3/);assert.deepEqual(calls,['join:3']);
 tick(9);tick(5);assert.equal(calls.length,1);ads.push(ad(4));tick();assert.equal(calls.at(-1),'join:4');
 reset();tick();ctx.partyReceive({...ad(2),channel_id:1001});tick(3);assert.equal(calls.at(-1),'join:2');
 reset();joined();tick();tick(700);assert.deepEqual(calls,[]);
@@ -62,7 +62,8 @@ reset();follow();map(2);config.finish=true;tick(3);rows[0].status='cooldown';ass
 reset();follow();map(2);team.leader_id='me';sync=false;
 assert.match(tick().event,/接任队长/);tick(2);assert.deepEqual(calls,['join:2','follow','leave']);
 team=null;assert.match(tick().event,/已确认离队/);
-reset();follow();team.leader_id='me';view={};assert.match(tick().text,/等待可退队/);
+reset();follow();team.leader_id='me';view={viewVo:{id:1277}};assert.match(tick().event,/等待可退队.*窗口 1277/);
+assert.equal(tick().event,'');
 view=null;tick();assert.equal(calls.at(-1),'leave');
 reset();follow();team.leader_id='me';team.team_id='manual';tick(900);assert.equal(calls.length,2);
 reset();follow();team.leader_id='me';team.team_setting.instance_type=1;tick(900);assert.equal(calls.length,2);

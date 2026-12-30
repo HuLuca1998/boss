@@ -22,6 +22,20 @@ import Foundation
     assert(!network.observe(failure,allowed:true,now:40000))
   }
   print("PASS network retry requires 90s continuous confirmation, rate limit, dismissal, opt-out, gap and account guards")
+  network=NetworkRecovery()
+  for t in 0..<80 {assert(!network.observe(failure,allowed:true,now:Double(t)))}
+  for t in 80..<170 {assert(!network.observe(nil,allowed:true,now:Double(t),loading:true))}
+  assert(network.observe(nil,allowed:true,now:170,loading:true))
+  for t in 171..<470 {assert(!network.observe(failure,allowed:true,now:Double(t)))}
+  assert(network.observe(failure,allowed:true,now:470))
+  for interruption in [nil,replaced,unknown] {
+    network=NetworkRecovery()
+    for t in 0..<90 {assert(!network.observe(nil,allowed:true,now:Double(t),loading:true))}
+    assert(!network.observe(interruption,allowed:interruption != nil,now:90,loading:true))
+    assert(!network.observe(nil,allowed:true,now:91,loading:true))
+    assert(!network.observe(nil,allowed:true,now:190,loading:true))
+  }
+  print("PASS network loading requires its own 90 seconds and shares the five-minute restart limit")
   let suite="test-replacement-"+UUID().uuidString
   let defaults=UserDefaults(suiteName:suite)!
   defer {defaults.removePersistentDomain(forName:suite)}

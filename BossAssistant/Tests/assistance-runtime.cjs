@@ -18,7 +18,8 @@ function advance(ms){
   now=target;
 }
 const context={Date:class extends Date {static now(){return now}},Math:testMath,console,WebSocket:class{constructor(){socket=this;this.readyState=1}send(s){this.last=JSON.parse(s)}},setTimeout(fn,ms){if(!socket && ms===1000)fn();else {timers.push({due:now+ms,fn});timers.sort((a,b)=>a.due-b.due)}},window:{},L:k=>({login_txt_13:'帐号校验失败，是否重新校验？',login_txt_14:'服务器连接失败，是否重新连接？',login_txt_21:'登录服连接失败，是否尝试重新连接'})[k]||k,Laya:{},LoginModel:{inst:{loginPipeline:pipeline}},LoginEvent:{OnLoginS2C:'login'},ChatDefine:{ChatEvent:{ReceiveOneMsg:'chat'}},EventMgr:{AddEvent(e,o,fn){events[e]=fn}},UIMgr:{inst:{GetView(id){return dialog?.id===id?dialog:null}}},SDKMgr:{inst:{CheckIsH5ByConfig(){return false}}},ChatModel:{inst:model},Time:{GetServerTime(){return now/1000}},PlayerModel:{inst:{role:{id:1}}},IsNullOrUndefined:x=>x==null,ConfigMgr:{inst:{GetKey(){return {huobi_id:3}}}},configTable:{hongbao_main:'hb'},EventFollowMgr:{inst:{ClearTargetSceneEventFollow(){clears++}}},Scene:{SceneType:{Wild:1}},SceneMgr:{inst:{GetCurSceneType(){return 1}}},CombatMgr:{inst:{GetBattleBySceneType(){return null}}}};
-vm.createContext(context);vm.runInContext(fs.readFileSync('BossAssistant/Tests/Fixtures/RedPacketVo.js','utf8'),context);vm.runInContext(fs.readFileSync('BossAssistant/Resources/Runtime.js','utf8'),context);
+vm.createContext(context);vm.runInContext(fs.readFileSync('BossAssistant/Tests/Fixtures/RedPacketVo.js','utf8'),context);
+vm.runInContext(fs.readFileSync('BossAssistant/Resources/Runtime.js','utf8').replace('/* PARTY_MODULE */',()=>fs.readFileSync('BossAssistant/Resources/Party.js','utf8')),context);
 let id=0;function rpc(op,fields={}){socket.onmessage({data:JSON.stringify({id:++id,op,...fields})});assert(!socket.last.error,socket.last.error);return socket.last.result}
 function open(text,fn=Retry.bind(null)){dialog={id:1183,gameObject:{visible:true,destroyed:false},args:{content:text,confirmFun:fn,cancelFun:null},left1Btn:{visible:true},Onleft1BtnClick(){this.args.confirmFun()},OnrightBtnClick(){this.args.confirmFun()}}}
 let status=rpc('assistStatus');assert.equal(status.version,1,'Works before a wild snapshot/role is ready');
@@ -171,3 +172,36 @@ slots.push(slot(1));assert.equal(drops().length,1);
 views.delete(1279);assert.equal(drops().length,0);
 views.set(1279,{showList:slots});assert.equal(drops().length,6);
 console.log('PASS drop slot reuse, identical names, unknown flash, orange vs red, two flash variants');
+
+// 08:00:48: Retry closed 1183 in the same frame; no hero appeared under 1112.
+views.clear();dialog=null;
+const readyBattle=context.CombatMgr.inst.GetBattleBySceneType;
+context.CombatMgr.inst.GetBattleBySceneType=()=>null;
+context.TeamModel={inst:{IsInTeam:false}};
+context.WildModel.inst.CheckIsWildSync=()=>false;
+context.CrossTeamModel={inst:{CheckIsInCrossTeam:()=>false}};
+context.CombatProcessMgr={inst:{IsHoldingRaid:()=>false}};
+context.UIMgr.inst.IsOpen=id=>views.has(id);
+context.UIMgr.inst.GetOpenViewOrder=v=>v.order;
+const mask={viewName:'SimpleLoadingView',gameObject:{visible:true},Layer:()=>'TopLayer',order:100200};
+views.set(1112,mask);
+const loading=()=>rpc('assistStatus').networkLoading;
+function retryNetwork(watch=true){
+ now+=11000;open('服务器连接失败，是否重新连接？');
+ const d=rpc('assistStatus').dialog;
+ assert(d.canConfirm && d.kind==='network');
+ return rpc('assistRun',{confirmToken:d.token,watchNetworkRetry:watch}).networkLoading;
+}
+assert(!loading(),'ordinary loading never qualifies');
+assert(!retryNetwork(false));assert(retryNetwork());
+now+=91000;assert(loading());assert(rpc('assistRun',{watchNetworkRetry:true}).networkLoading);
+context.CombatMgr.inst.GetBattleBySceneType=readyBattle;assert(!loading());
+context.CombatMgr.inst.GetBattleBySceneType=()=>null;assert(!loading(),'no stale retry after recovery');
+assert(retryNetwork());context.TeamModel.inst.IsInTeam=true;assert(!loading());context.TeamModel.inst.IsInTeam=false;
+assert(retryNetwork());context.CombatProcessMgr.inst.IsHoldingRaid=()=>true;assert(!loading());
+context.CombatProcessMgr.inst.IsHoldingRaid=()=>false;
+assert(retryNetwork());views.delete(1112);assert(!loading());views.set(1112,mask);assert(!loading());
+assert(retryNetwork());assert(!rpc('assistRun',{watchNetworkRetry:false}).networkLoading);
+assert(retryNetwork());events.login({result:200104});assert(!loading());
+assert(retryNetwork());open('您的账号已在别处登录');assert(!loading());
+console.log('PASS network Retry to loading mask, success, team, raid, dismissal, opt-out and replacement guards');

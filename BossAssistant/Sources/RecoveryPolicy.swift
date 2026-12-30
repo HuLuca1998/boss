@@ -44,6 +44,7 @@ struct AssistStatus:Decodable {
     struct Dialog:Decodable {let id:Int;let token:String;let kind:String;let canConfirm:Bool}
     struct ReplacedEvent:Decodable {let token:String;let time:Double}
     let noKeyBossExits:Int?
+    let networkLoading:Bool?
     let popupHandlingVersion:Int?
     let popupSession:String?
     let popupDropped:Int?
@@ -59,17 +60,20 @@ struct AssistStatus:Decodable {
 }
 
 // A working local bridge is independent of the game's server connection.
-// Only fresh, repeated observations of the native network Retry dialog
-// qualify for recovery. Never infer a network error from a missing hero.
+// The runtime ties a loading mask to an actual network retry. Each signal
+// must persist independently; both share the same restart rate limit.
 struct NetworkRecovery {
     private var since:TimeInterval?
     private var lastSeen:TimeInterval?
     private var nextRestart:TimeInterval=0
+    private var watchingLoading=false
 
-    mutating func observe(_ dialog:AssistStatus.Dialog?,allowed:Bool,now:TimeInterval)->Bool {
-        guard allowed,let dialog,dialog.kind=="network",dialog.canConfirm,[1137,1183].contains(dialog.id) else {
+    mutating func observe(_ dialog:AssistStatus.Dialog?,allowed:Bool,now:TimeInterval,loading:Bool=false)->Bool {
+        let retry=dialog.map{$0.kind=="network" && $0.canConfirm && [1137,1183].contains($0.id)} ?? false
+        guard allowed,loading ? dialog==nil : retry else {
             since=nil;lastSeen=nil;return false
         }
+        if watchingLoading != loading {since=nil;watchingLoading=loading}
         if let lastSeen,now<lastSeen || now-lastSeen>3 {since=nil}
         lastSeen=now
         if since==nil {since=now}
