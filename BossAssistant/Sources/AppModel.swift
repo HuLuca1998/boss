@@ -360,6 +360,14 @@ import CoreGraphics
                 request["config"]=try JSONSerialization.jsonObject(with:JSONEncoder().encode(self.partySettings))
                 return try await self.bridge.request(op,fields:request)
             }
+            if ["activityStep","activityEnter","activityRefresh"].contains(op) {
+                guard !self.working,!self.recoveryLocked,!self.targetingEnabled,!self.dummyMoving,
+                      !self.running || (self.huntPaused && self.continuity.reason == .away && !self.continuity.movementHeld)
+                else {throw BridgeFailure(message:"活动操作与当前任务冲突")}
+                var request=fields
+                request["requireDungeon"]=self.running
+                return try await self.bridge.request(op,fields:request)
+            }
             let mutation=["exploreClick","exploreFollow","exploreMove","exploreStop","exploreTeleport","exploreInteract"].contains(op)
             let loadoutChange=op=="setMagicStoneLoadout" || op=="useIdleArtifact"
             if op == "dummySample" { return try JSONEncoder().encode(await self.dummySample()) }

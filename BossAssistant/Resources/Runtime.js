@@ -891,6 +891,105 @@
       progress:Object.keys(counts).map(function(k){return {type:Number(k),name:model.GetEventTypeName(Number(k)),done:counts[k][0],total:counts[k][1],allowed:exploreAllowed(Number(k))};}),
       fields:rows,excluded:['方尖碑','聚魂匣'],following:model.GetFollowParams() ? model.GetFollowParams().GetUid()||null : null};
   }
+  // Scene-scoped activity controls. A world replacement invalidates previous commands.
+  var activityWorld=null,activitySerial=0,activityMotion=null,activityRefreshAt=-Infinity,activityEnterAt=-Infinity;
+  function activityContext(){
+    var loc=locationSnapshot(),ctx=targetContext(true);
+    if(!loc.ready || !ctx || !loc.heroPos)throw Error('scene_not_ready');
+    if(activityWorld!==ctx.world){activityWorld=ctx.world;activitySerial=Math.max(Date.now(),activitySerial+1);}
+    var id=SceneMgr.inst.GetCurInstanceId(),hunt=loc.sceneType===Scene.SceneType.HeroHunting;
+    var candidates=(hunt || loc.kind==='wild') && typeof ActivityModel!=='undefined' ?
+      ActivityModel.inst.GetOpenedActivitiesByType(59)||[] : [];
+    var act=candidates.find(function(a){return a.IsActivityInOpenState() && (!hunt || a.GetInstanceIdList().includes(id));});
+    return {loc:loc,ctx:ctx,id:id,hunt:hunt,act:act,scope:[activitySerial,loc.sceneType,id,act?act.GetActivityId():0].join('/')};
+  }
+  function activityAreas(a){
+    var act=a.act;
+    if(!act)return [];
+    return act.GetInstanceIdList().map(function(id){
+      var cfg=act.GetInstanceCfg(id),info=act.GetInstanceRuntimeInfo(id),current=a.hunt && a.id===id;
+      var data=current && CombatMgr.inst.GetBattleBySceneType(a.loc.sceneType).battleData;
+      var open=act.HasReceivedOpenInstanceList()?act.IsInstanceOpen(id):null;
+      return {id:id,name:act.GetInstanceName(id),current:current,open:open,
+        canEnter:!!(!current && open && cfg && cfg.map_id>0 && !act.IsFunClose() && !act.IsActivityHeralding() &&
+          (!cfg.entry_condition || ConditionTool.CheckEventInCondition(cfg.entry_condition))),
+        players:info?info.agentCount:null,counts:data?{special:data.GetHeroHuntingSpecialAliveCount(),normal:data.GetHeroHuntingNormalAliveCount()}:
+          info?{special:info.specialMonsterCount,normal:info.normalMonsterCount}:null};
+    });
+  }
+  function activityState(a){
+    var ctx=a.ctx,act=a.act,cfg=a.hunt && act && act.GetInstanceCfg(a.id);
+    var enemies=targetRows(Object.assign({},ctx,{radius:Infinity})).map(function(row){
+      var p=ctx.world.GetEntity(Number(row.eid)).Get(RCompEnum.RTransform).pos;
+      row.position={x:p.x,z:p.z};
+      row.category=cfg && Object.prototype.hasOwnProperty.call(cfg.special_mon_list||{},row.cfgId)?'special':
+        cfg && Object.prototype.hasOwnProperty.call(cfg.normal_mon_list||{},row.cfgId)?'normal':null;
+      return row;
+    });
+    var points=[];
+    if(cfg && Array.isArray(cfg.mon_point) && typeof Conf!=='undefined'){
+      var base=ctx.world.GetMapId2MapPos(cfg.map_id,new QVector3(0,0,0));
+      if(base)(Conf.GetMapWildMonPoints(cfg.map_id)||[]).forEach(function(p){
+        if(p.mon_point && cfg.mon_point.includes(p.id))points.push({id:p.id,x:base.x+p.mon_point.x/100,z:base.z+p.mon_point.z/100});
+      });
+    }
+    var state=exploreState();
+    return {scope:a.scope,at:state.at,location:a.loc,instanceId:a.id,locked:state.locked,combat:state.combat,
+      moving:!!activityMotion,enemies:enemies,spawnPoints:points,areas:activityAreas(a),
+      remaining:act && act.HasReceivedOpenInstanceList()?{special:act.GetSpecialRewardRemainCount(),normal:act.GetNormalRewardRemainCount()}:null};
+  }
+  function activityBlocked(){
+    var top=keyboardTopView();
+    return assist.locked || targeting.locked || targeting.enabled || typingText() || teamFollowing() || Object.keys(keyboard.pressed).length ||
+      top.reason || (top.view && !['MainView','CombatMainView'].includes(top.view.viewName || (top.view.viewVo||{}).name));
+  }
+  function activityStep(a,m){
+    if(a.loc.kind!=='dungeon'||!Number.isFinite(m.x)||!Number.isFinite(m.z)||!Number.isInteger(m.ms)||m.ms<100||m.ms>1500)throw Error('invalid_step');
+    var r=RockerMgr.inst,c=a.ctx.controller,p=a.loc.heroPos,dx=m.x-p.x,dz=m.z-p.z;
+    if(!c.rightDir||!c.forwardDir||Math.hypot(dx,dz)<0.5||r.IsInControl('move'))throw Error('movement_unavailable');
+    var right=dx*c.rightDir.x+dz*c.rightDir.z,forward=dx*c.forwardDir.x+dz*c.forwardDir.z;
+    if(!(Math.hypot(right,forward)>0))throw Error('direction_unavailable');
+    var angle=270-Math.atan2(right,-forward)*180/Math.PI;
+    var start=Date.now(),motion={};activityMotion=motion;
+    function release(){
+      if(activityMotion!==motion)return;
+      activityMotion=null;
+      if(r.IsInControl('move') && r.GetAngle('move')===motion.angle){
+        r.ResetDirVec('move');r.SetInControl('move',false);
+      }
+    }
+    function tick(){
+      try{
+        var next=activityContext(),q=next.loc.heroPos;
+        if(stopped||next.scope!==a.scope||activityBlocked()||Date.now()-start>=m.ms||
+          (m.x-q.x)*dx+(m.z-q.z)*dz<=0||Math.hypot(m.x-q.x,m.z-q.z)<0.7||
+          !r.IsInControl('move')||r.GetAngle('move')!==motion.angle)return release();
+        setTimeout(tick,40);
+      }catch(e){release();}
+    }
+    try{
+      r.UpdateDirVec('move',angle);motion.angle=r.GetAngle('move');r.SetInControl('move',true);
+      setTimeout(tick,40);
+    }catch(e){release();throw e;}
+  }
+  function activityDispatch(m){
+    var a=activityContext();
+    if(m.op==='activityState')return activityState(a);
+    if((m.requireDungeon && a.loc.kind!=='dungeon')||a.scope!==m.scope||activityBlocked()||activityMotion||Date.now()-activityEnterAt<3000)throw Error('activity_busy_or_stale');
+    if(m.op==='activityStep')activityStep(a,m);
+    else if(!a.act)throw Error('activity_unavailable');
+    else if(m.op==='activityRefresh'){
+      if(Date.now()-activityRefreshAt<5000)throw Error('refresh_throttled');
+      activityRefreshAt=Date.now();
+      a.act.RequestBaseInfo();
+      var ids=a.act.GetOpenInstanceIdList();
+      if(ids.length)a.act.RequestInstanceInfo(ids);
+    }else if(m.op==='activityEnter'){
+      if(!activityAreas(a).some(function(row){return row.id===m.instanceId && row.canEnter;}))throw Error('area_unavailable');
+      activityEnterAt=Date.now();a.act.RequestEnterInstance(m.instanceId);
+    }else throw Error('unsupported_activity_operation');
+    return {requested:true,completed:false,scope:a.scope};
+  }
   function exploreState(){
     var loc=locationSnapshot(),scene=SceneMgr.inst.GetCurSceneType(),battle=CombatMgr.inst.GetBattleBySceneType(scene),data=battle && battle.battleData;
     var ctx=targetContext(true),heroAttr=ctx && ctx.hero.Get(CompEnum.Attr),follow=OutEventModel.inst.GetFollowParams();
@@ -1598,6 +1697,7 @@
   }
   /* PARTY_MODULE */
   function dispatch(m) {
+    if(['activityState','activityStep','activityEnter','activityRefresh'].includes(m.op))return activityDispatch(m);
     if(m.op==='artifactPlans')return artifactPlans();
     if(m.op==='useIdleArtifact')return useIdleArtifact(m);
     if(m.op==='raidStatus')return raidStatus();

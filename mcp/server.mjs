@@ -33,6 +33,11 @@ export function createServer(game=new GameClient()){
   register('game_ui','Read2D UI tree, visible window IDs, text, parent IDs, clickable nodes and revision. Optional viewId focuses one visible window. IDs expire in10 seconds or after another UI read/click.',{viewId:z.number().int().positive().optional()},'exploreUI');
   register('game_dummy_sample','Read assassin training dummy timer, damage, DPS, distance, auto and ambush icon. Refreshes UI revision. Full indicates icon visibility, not confirmed damage amplification.',{},'dummySample');
   register('game_dummy_ambush','One bounded forward movement for an authorized assassin training dummy test. Requires auto and ready icon. Stops on icon change, distance or time limit. Verify phase and position. No automatic repeat.',{},'dummyAmbush',false);
+  const scope=z.string().min(1).max(128);
+  register('game_activity_state','Read current scene scope, loaded enemies, possible spawn points, remaining rewards and cached area counts. Null is unknown.',{},'activityState');
+  register('game_activity_refresh','Request updated activity area counts. Wait at least 5 seconds between requests and re-read state.',{scope},'activityRefresh',false);
+  register('game_activity_step','One short in-game directional move toward world x,z in the current dungeon. Check actual position afterwards.',{scope,x:z.number().finite(),z:z.number().finite(),ms:z.number().int().min(100).max(1500)},'activityStep',false);
+  register('game_activity_enter','Enter an eligible activity area by listed instance ID. Re-read scene and remaining counts to verify.',{scope,instanceId:z.number().int().positive()},'activityEnter',false);
   register('game_move','Request native movement to world x,z. Observe actual position with game_state/game_watch to confirm; no teleport bypass.',{x:z.number().finite(),z:z.number().finite()},'exploreMove',false);
   register('game_follow','Follow an authorized gathering/chest/teleport/monster-group/pollution event using native game routing; refuses completed, locked or excluded events.',{eventId:z.number().int().positive()},'exploreFollow',false);
   register('game_event','Inspect one event and its exact native dynamic interaction target, completion, range and blocking reason; prefer this over screenshots.',{eventId:z.number().int().positive()},'exploreEvent');

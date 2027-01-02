@@ -8,7 +8,12 @@ const game={async request(op,fields){calls.push({op,fields});if(op==='exploreSta
 const server=createServer(game),client=new Client({name:'test',version:'1'});
 const [a,b]=InMemoryTransport.createLinkedPair();await server.connect(a);await client.connect(b);
 try{
- const listed=await client.listTools();assert.equal(listed.tools.length,25);assert(listed.tools.find(t=>t.name==='game_state').annotations.readOnlyHint);assert.equal(listed.tools.find(t=>t.name==='game_move').annotations.readOnlyHint,false);
+ const listed=await client.listTools();assert.equal(listed.tools.length,29);
+ for(const [name,op,args] of [['state','State',{}],['refresh','Refresh',{scope:'a'}],['enter','Enter',{scope:'a',instanceId:1}],['step','Step',{scope:'a',x:1,z:2,ms:400}]]){
+   assert.equal((await client.callTool({name:'game_activity_'+name,arguments:args})).structuredContent.op,'activity'+op);
+   assert.deepEqual(calls.at(-1).fields,args);
+ }
+ assert.equal((await client.callTool({name:'game_activity_step',arguments:{scope:'a',x:1,z:2,ms:2000}})).isError,true);assert(listed.tools.find(t=>t.name==='game_state').annotations.readOnlyHint);assert.equal(listed.tools.find(t=>t.name==='game_move').annotations.readOnlyHint,false);
  assert.equal(listed.tools.find(t=>t.name==='game_magic_stones').annotations.readOnlyHint,true);
  assert.equal((await client.callTool({name:'game_magic_stones',arguments:{section:'catalog'}})).structuredContent.op,'readMagicStones');
  assert.deepEqual(calls.at(-1).fields,{section:'catalog'});
